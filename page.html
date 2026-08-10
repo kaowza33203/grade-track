@@ -1,0 +1,3106 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบบันทึกคะแนนและติดตามงานนักเรียน (GradeTracker Suite)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- Google Fonts: Prompt -->
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Vue.js 3 (Global Build) -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <!-- SheetJS (สำหรับส่งออกไฟล์ Excel .xlsx) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <style>
+    * { font-family: 'Prompt', sans-serif; }
+    .custom-scrollbar::-webkit-scrollbar { height: 8px; width: 8px; }
+    .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen">
+
+<div id="app" class="flex flex-col md:flex-row min-h-screen">
+
+  <!-- ==================== 1. SIDEBAR NAVIGATION ==================== -->
+  <aside class="w-full md:w-64 bg-slate-900 text-slate-300 flex-shrink-0 flex flex-col justify-between border-r border-slate-800 shadow-xl z-20">
+    <div>
+      <!-- Brand Logo Header -->
+      <div class="p-5 flex items-center gap-3 border-b border-slate-800 bg-slate-950/50">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white shadow-lg shadow-blue-500/30">
+          <i class="fa-solid fa-graduation-cap text-xl"></i>
+        </div>
+        <div>
+          <h1 class="font-bold text-white text-base leading-tight">GradeTracker</h1>
+          <p class="text-xs text-blue-400 font-light">EdTech Management Suite</p>
+        </div>
+      </div>
+
+      <!-- Navigation Links -->
+      <nav class="p-3 space-y-1">
+        <button 
+          v-for="item in navItems" 
+          :key="item.id"
+          @click="currentTab = item.id"
+          :class="['w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200',
+            currentTab === item.id ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30' : 'hover:bg-slate-800 text-slate-400 hover:text-slate-200']">
+          <i :class="[item.icon, 'text-lg w-6 text-center']"></i>
+          <span>{{ item.label }}</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- User Profile Footer -->
+    <button @click="openTeacherModal" class="p-4 border-t border-slate-800 bg-slate-950/40 flex items-center gap-3 hover:bg-slate-800/60 transition text-left w-full group">
+      <div class="w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold border border-blue-400 shadow-sm overflow-hidden flex-shrink-0">
+        <img v-if="activeTeacherAvatar" :src="activeTeacherAvatar" class="w-full h-full object-cover">
+        <span v-else>ครู</span>
+      </div>
+      <div class="overflow-hidden flex-1">
+        <p class="text-xs font-semibold text-white truncate">{{ activeTeacher }}</p>
+        <p class="text-[10px] text-slate-400 truncate">ระบบจัดการคะแนนและข้อมูล</p>
+      </div>
+      <i class="fa-solid fa-pen text-[10px] text-slate-500 group-hover:text-slate-300 transition flex-shrink-0"></i>
+    </button>
+  </aside>
+
+  <!-- ==================== MAIN CONTENT AREA ==================== -->
+  <main class="flex-1 flex flex-col min-w-0 overflow-y-auto">
+    
+    <!-- TOP GLOBAL FILTER BAR -->
+    <header class="bg-white border-b border-slate-200 px-6 py-3.5 sticky top-0 z-10 shadow-sm flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-2 text-slate-500 text-xs font-medium">
+        <i class="fa-solid fa-sliders text-blue-600"></i>
+        <span>ตัวกรองข้อมูลหลัก:</span>
+      </div>
+      
+      <div class="flex flex-wrap items-center gap-3 text-xs">
+        <!-- Semester Select -->
+        <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
+          <span class="text-slate-500"><i class="fa-regular fa-calendar-check"></i></span>
+          <select v-model="filters.term" class="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer">
+            <option value="1/2569">ภาคเรียนที่ 1/2569</option>
+            <option value="2/2568">ภาคเรียนที่ 2/2568</option>
+          </select>
+        </div>
+
+        <!-- Subject Select -->
+        <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
+          <span class="text-slate-500"><i class="fa-solid fa-book text-blue-500"></i></span>
+          <select v-model="filters.subjectId" class="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer">
+            <option v-for="s in subjects" :key="s.id" :value="s.id">{{ s.code }} {{ s.name }}</option>
+          </select>
+        </div>
+
+        <!-- Class Select -->
+        <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
+          <span class="text-slate-500"><i class="fa-solid fa-users text-indigo-500"></i></span>
+          <select v-model="filters.classId" class="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer">
+            <option value="ALL">ทุกห้องเรียน</option>
+            <option v-for="c in classrooms" :key="c" :value="c">ห้อง {{ c }}</option>
+          </select>
+        </div>
+
+      </div>
+    </header>
+
+    <!-- CONTENT BODY CONTAINER -->
+    <div class="p-6 space-y-6 max-w-7xl mx-auto w-full">
+
+      <!-- ================= PAGE 0: DASHBOARD (ภาพรวมระบบเรียลไทม์) ================= -->
+      <div v-if="currentTab === 'dashboard'" class="space-y-6">
+        <!-- Welcome Banner -->
+        <div class="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white p-6 rounded-3xl shadow-lg relative overflow-hidden flex flex-wrap items-center justify-between gap-4">
+          <div class="z-10 space-y-1">
+            <span class="bg-blue-500/30 text-blue-200 text-xs font-semibold px-3 py-1 rounded-full border border-blue-400/30">
+              <i class="fa-solid fa-chart-pie mr-1"></i> ภาพรวมภาพรวมเรียลไทม์
+            </span>
+            <h2 class="text-2xl font-bold pt-2">ยินดีต้อนรับ, {{ activeTeacher }}</h2>
+            <p class="text-xs text-slate-300">วิชา {{ currentSubject.code }} {{ currentSubject.name }} | ภาคเรียนที่ {{ filters.term }} ({{ dashboardMetrics.totalStudents }} นักเรียน)</p>
+          </div>
+          <div class="z-10 flex gap-2">
+            <button @click="currentTab = 'score'" class="bg-blue-600 hover:bg-blue-500 text-white text-xs px-4 py-2.5 rounded-xl font-bold shadow-md transition">
+              <i class="fa-solid fa-pen-to-square mr-1"></i> บันทึกคะแนน
+            </button>
+            <button @click="currentTab = 'attendance'" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-4 py-2.5 rounded-xl font-bold shadow-md transition">
+              <i class="fa-solid fa-clipboard-user mr-1"></i> เช็กชื่อวันนี้
+            </button>
+          </div>
+        </div>
+
+        <!-- Metric Stat Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+            <div>
+              <p class="text-xs text-slate-500 font-medium">นักเรียนในระบบ</p>
+              <h3 class="text-2xl font-black text-slate-800 mt-1">{{ dashboardMetrics.totalStudents }} <span class="text-xs font-normal text-slate-400">คน</span></h3>
+              <p class="text-[10px] text-blue-600 mt-1 font-semibold"><i class="fa-solid fa-door-open mr-1"></i>{{ filters.classId === 'ALL' ? 'ทุกห้องเรียน' : 'ห้อง ' + filters.classId }}</p>
+            </div>
+            <div class="w-12 h-12 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center text-xl font-bold">
+              <i class="fa-solid fa-user-graduate"></i>
+            </div>
+          </div>
+
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+            <div>
+              <p class="text-xs text-slate-500 font-medium">คะแนนเฉลี่ยรวม</p>
+              <h3 class="text-2xl font-black text-emerald-600 mt-1">{{ dashboardMetrics.avgScore.toFixed(1) }} <span class="text-xs font-normal text-slate-400">/ {{ currentSubjectTotalScore }}</span></h3>
+              <p class="text-[10px] text-slate-400 mt-1 font-semibold">คิดเป็น {{ dashboardMetrics.avgPct.toFixed(1) }}% ของวิชา</p>
+            </div>
+            <div class="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center text-xl font-bold">
+              <i class="fa-solid fa-award"></i>
+            </div>
+          </div>
+
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+            <div>
+              <p class="text-xs text-slate-500 font-medium">เข้าเรียนเฉลี่ย</p>
+              <h3 class="text-2xl font-black text-indigo-600 mt-1">{{ dashboardMetrics.avgAttendance.toFixed(1) }}%</h3>
+              <p class="text-[10px] text-emerald-600 mt-1 font-semibold" v-if="dashboardMetrics.avgAttendance >= 80"><i class="fa-solid fa-circle-check"></i> ภาพรวมอยู่ในเกณฑ์ดี</p>
+              <p class="text-[10px] text-rose-600 mt-1 font-semibold" v-else><i class="fa-solid fa-circle-exclamation"></i> ต่ำกว่าเกณฑ์มาตรฐาน</p>
+            </div>
+            <div class="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center text-xl font-bold">
+              <i class="fa-regular fa-clock"></i>
+            </div>
+          </div>
+
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+            <div>
+              <p class="text-xs text-slate-500 font-medium">นักเรียนติดเสี่ยง (ติด ร./มส.)</p>
+              <h3 class="text-2xl font-black text-rose-600 mt-1">{{ dashboardMetrics.atRiskCount }} <span class="text-xs font-normal text-slate-400">คน</span></h3>
+              <p class="text-[10px] text-rose-500 mt-1 font-semibold" v-if="dashboardMetrics.atRiskCount > 0"><i class="fa-solid fa-triangle-exclamation"></i> ต้องติดตามช่วยเหลือ</p>
+              <p class="text-[10px] text-emerald-600 mt-1 font-semibold" v-else><i class="fa-solid fa-check"></i> ไม่มีนักเรียนติดเสี่ยง</p>
+            </div>
+            <div class="w-12 h-12 bg-rose-50 text-rose-600 rounded-2xl flex items-center justify-center text-xl font-bold">
+              <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+          </div>
+        </div>
+
+        <!-- Grade Distribution & Quick Summary -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <!-- Grade Breakdown Bar Chart Component -->
+          <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+              <div>
+                <h3 class="font-bold text-slate-800 text-sm">การกระจายตัวของระดับเกรด (Grade Distribution)</h3>
+                <p class="text-xs text-slate-400">คำนวณตามคะแนนสุทธิเรียลไทม์จำแนกตามเกรด 0 - 4</p>
+              </div>
+              <span class="text-xs bg-slate-100 px-3 py-1 rounded-full text-slate-600 font-bold">รวม {{ filteredStudents.length }} คน</span>
+            </div>
+
+            <div class="grid grid-cols-8 gap-2 items-end h-44 pt-6 pb-2 px-2 border-b border-slate-100">
+              <div v-for="(count, grade) in dashboardMetrics.gradeCounts" :key="grade" class="flex flex-col items-center gap-1 h-full justify-end">
+                <span class="text-[10px] font-bold text-slate-600">{{ count }} คน</span>
+                <div 
+                  class="w-full rounded-t-lg transition-all duration-500 bg-gradient-to-t"
+                  :class="grade >= 3 ? 'from-emerald-500 to-teal-400' : (grade >= 2 ? 'from-blue-500 to-indigo-400' : (grade >= 1 ? 'from-amber-500 to-yellow-400' : 'from-rose-500 to-red-400'))"
+                  :style="{ height: filteredStudents.length ? Math.max((count / filteredStudents.length) * 100, 8) + '%' : '8%' }">
+                </div>
+                <span class="text-xs font-bold text-slate-700">เกรด {{ grade }}</span>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap justify-between text-xs text-slate-500 pt-1">
+              <span>กลุ่มเกรดดีเยี่ยม (3.5-4): <strong class="text-emerald-600 font-bold">{{ (dashboardMetrics.gradeCounts['4'] || 0) + (dashboardMetrics.gradeCounts['3.5'] || 0) }} คน</strong></span>
+              <span>กลุ่มปานกลาง (2-3): <strong class="text-blue-600 font-bold">{{ (dashboardMetrics.gradeCounts['3'] || 0) + (dashboardMetrics.gradeCounts['2.5'] || 0) + (dashboardMetrics.gradeCounts['2'] || 0) }} คน</strong></span>
+              <span>กลุ่มต้องปรับปรุง (0-1.5): <strong class="text-rose-600 font-bold">{{ (dashboardMetrics.gradeCounts['1.5'] || 0) + (dashboardMetrics.gradeCounts['1'] || 0) + (dashboardMetrics.gradeCounts['0'] || 0) }} คน</strong></span>
+            </div>
+          </div>
+
+          <!-- Quick Assignment Overview -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4 flex flex-col justify-between">
+            <div>
+              <div class="border-b border-slate-100 pb-3 flex justify-between items-center">
+                <h3 class="font-bold text-slate-800 text-sm">การมอบหมายงานในวิชานี้</h3>
+                <button @click="currentTab='assignment'" class="text-xs text-blue-600 hover:underline font-semibold">+ เพิ่มงาน</button>
+              </div>
+
+              <div class="space-y-3 mt-3">
+                <div class="flex justify-between items-center p-3 rounded-xl bg-slate-50 border border-slate-100">
+                  <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-xs"><i class="fa-solid fa-book-open"></i></div>
+                    <div>
+                      <p class="text-xs font-bold text-slate-800">ชิ้นงาน/การบ้านทั้งหมด</p>
+                      <p class="text-[10px] text-slate-400">สั่งแล้วในระบบ</p>
+                    </div>
+                  </div>
+                  <span class="text-base font-black text-blue-600">{{ assignmentsList.filter(a => a.category === 'งาน').length }} งาน</span>
+                </div>
+
+                <div class="flex justify-between items-center p-3 rounded-xl bg-slate-50 border border-slate-100">
+                  <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-lg bg-purple-100 text-purple-600 flex items-center justify-center font-bold text-xs"><i class="fa-solid fa-pen-ruler"></i></div>
+                    <div>
+                      <p class="text-xs font-bold text-slate-800">การสอบย่อยทั้งหมด</p>
+                      <p class="text-[10px] text-slate-400">ประเมินผลแล้ว</p>
+                    </div>
+                  </div>
+                  <span class="text-base font-black text-purple-600">{{ assignmentsList.filter(a => a.category === 'สอบย่อย').length }} ครั้ง</span>
+                </div>
+
+                <div class="flex justify-between items-center p-3 rounded-xl bg-slate-50 border border-slate-100">
+                  <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-600 flex items-center justify-center font-bold text-xs"><i class="fa-solid fa-spell-check"></i></div>
+                    <div>
+                      <p class="text-xs font-bold text-slate-800">บทเรียนคลังคำศัพท์</p>
+                      <p class="text-[10px] text-slate-400">สำหรับทดสอบทักษะ</p>
+                    </div>
+                  </div>
+                  <span class="text-base font-black text-amber-600">{{ vocabLessons.length }} บท</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="pt-2 border-t border-slate-100">
+              <button @click="currentTab = 'report'" class="w-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold py-2.5 rounded-xl transition flex items-center justify-center gap-2">
+                <i class="fa-solid fa-file-invoice"></i> ดูรายงานผลการเรียนแบบเต็ม
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Student Alert List (นักเรียนที่ติดเสี่ยงหรือค้างงาน) -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+            <h3 class="font-bold text-slate-800 text-sm flex items-center gap-2">
+              <i class="fa-solid fa-triangle-exclamation text-rose-500"></i> รายชื่อนักเรียนเฝ้าระวัง / ติดเสี่ยง ({{ atRiskStudentsList.length }} คน)
+            </h3>
+            <button @click="copyUnsubmitted" class="text-xs bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold px-3 py-1.5 rounded-lg border border-rose-200 transition">
+              <i class="fa-solid fa-copy mr-1"></i> คัดลอกรายชื่อส่งผู้ปกครอง
+            </button>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th class="p-2.5 pl-4">เลขที่</th>
+                  <th class="p-2.5">ชื่อ-นามสกุล</th>
+                  <th class="p-2.5">ห้อง</th>
+                  <th class="p-2.5 text-center">คะแนนรวม</th>
+                  <th class="p-2.5 text-center">% เวลาเรียน</th>
+                  <th class="p-2.5 text-center">ค้างงาน (ชิ้น)</th>
+                  <th class="p-2.5 text-center">สาเหตุการเฝ้าระวัง</th>
+                  <th class="p-2.5 text-right pr-4">การจัดการ</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <tr v-if="atRiskStudentsList.length === 0">
+                  <td colspan="8" class="text-center py-6 text-emerald-600 font-semibold">
+                    🎉 ยอดเยี่ยมมาก! ไม่พบนักเรียนที่ติดเสี่ยงในห้องที่เลือก
+                  </td>
+                </tr>
+                <tr v-for="st in atRiskStudentsList" :key="st.id" class="hover:bg-slate-50">
+                  <td class="p-2.5 pl-4 font-bold text-slate-700">{{ st.no }}</td>
+                  <td class="p-2.5 font-bold text-slate-900">{{ getFullName(st) }}</td>
+                  <td class="p-2.5 font-medium text-slate-600">ห้อง {{ st.class }}</td>
+                  <td class="p-2.5 text-center font-bold text-emerald-600">{{ calculateGrandTotal(st).toFixed(1) }}</td>
+                  <td class="p-2.5 text-center font-bold" :class="calculateAttendancePercentage(st) < 80 ? 'text-rose-600' : 'text-slate-700'">
+                    {{ calculateAttendancePercentage(st) }}%
+                  </td>
+                  <td class="p-2.5 text-center font-bold text-rose-600">{{ st.missingTasks }}</td>
+                  <td class="p-2.5 text-center">
+                    <span v-if="st.missingTasks >= 3" class="bg-orange-100 text-orange-700 text-[10px] font-bold px-2 py-0.5 rounded-full mr-1">เสี่ยง ร. (ค้างงาน)</span>
+                    <span v-if="calculateAttendancePercentage(st) < 80" class="bg-rose-100 text-rose-700 text-[10px] font-bold px-2 py-0.5 rounded-full">เสี่ยง มส. (เวลาเรียนไม่พอ)</span>
+                  </td>
+                  <td class="p-2.5 text-right pr-4">
+                    <button @click="openStudentProfile(st)" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold px-2.5 py-1 rounded-lg transition">
+                      ดูโปรไฟล์
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= PAGE 1: RECORD SCORE (บันทึกคะแนน & เช็กชื่อ) ================= -->
+      <div v-if="currentTab === 'score'" class="space-y-6">
+        
+        <!-- Filter Bar & Actions -->
+        <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <span class="text-xs font-semibold text-slate-500">เลือกช่วงประเมิน:</span>
+            <div class="bg-slate-100 p-1 rounded-xl flex gap-1 text-xs font-semibold">
+              <button @click="scorePeriod = 'กลางภาค'" :class="scorePeriod === 'กลางภาค' ? 'bg-blue-600 text-white shadow' : 'text-slate-600 hover:bg-slate-200'" class="px-4 py-2 rounded-lg transition">
+                กลางภาค ({{ currentSubjectStructure[scorePeriod].total }} คะแนน)
+              </button>
+              <button @click="scorePeriod = 'ปลายภาค'" :class="scorePeriod === 'ปลายภาค' ? 'bg-blue-600 text-white shadow' : 'text-slate-600 hover:bg-slate-200'" class="px-4 py-2 rounded-lg transition">
+                ปลายภาค ({{ currentSubjectStructure['ปลายภาค'].total }} คะแนน)
+              </button>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap">
+            <button @click="openBonusScoreModal" class="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-sm shadow-amber-500/30 transition">
+              <i class="fa-solid fa-star"></i> เพิ่มคะแนนพิเศษ
+            </button>
+            <button @click="showBulkScorePanel = !showBulkScorePanel" :class="showBulkScorePanel ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100 border-indigo-200'" class="border px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-layer-group"></i> เพิ่มคะแนนทั้งห้อง
+            </button>
+            <button @click="openAssignmentPage('งาน')" class="bg-blue-50 text-blue-600 hover:bg-blue-100 border border-blue-200 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-circle-plus"></i> เพิ่มชิ้นงาน/การบ้าน
+            </button>
+            <button @click="openAssignmentPage('สอบย่อย')" class="bg-purple-50 text-purple-600 hover:bg-purple-100 border border-purple-200 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-circle-plus"></i> เพิ่มการสอบย่อย
+            </button>
+            <button @click="alertSave('บันทึกคะแนนรวมเรียบร้อยแล้ว')" class="bg-emerald-600 text-white text-xs px-3.5 py-2 rounded-xl font-bold hover:bg-emerald-700 shadow-sm transition">
+              <i class="fa-solid fa-floppy-disk mr-1"></i> บันทึกคะแนนทั้งหมด
+            </button>
+          </div>
+        </div>
+
+        <!-- Bulk Add Score Panel (เพิ่มคะแนนทั้งห้องในครั้งเดียว) -->
+        <div v-if="showBulkScorePanel" class="bg-white rounded-2xl border-2 border-indigo-200 shadow-sm overflow-hidden">
+          <div class="bg-indigo-50/70 px-5 py-3 border-b border-indigo-200 flex items-center justify-between">
+            <h3 class="font-bold text-indigo-900 text-sm flex items-center gap-2">
+              <i class="fa-solid fa-layer-group"></i> เพิ่มคะแนนทั้งห้อง (Bulk Add Score)
+            </h3>
+            <button @click="showBulkScorePanel = false" class="text-indigo-400 hover:text-indigo-600">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+
+          <div class="p-5 grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <!-- Left: Selection controls -->
+            <div class="space-y-3 text-xs lg:col-span-1">
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">เลือกวิชา *</label>
+                <select v-model="bulkScoreForm.subjectId" @change="bulkScoreForm.assignmentId = ''" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white">
+                  <option value="" disabled>-- เลือกวิชา --</option>
+                  <option v-for="s in subjects" :key="s.id" :value="s.id">{{ s.code }} {{ s.name }}</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">เลือกห้องเรียน *</label>
+                <select v-model="bulkScoreForm.targetClass" @change="bulkScoreForm.assignmentId = ''; bulkScoreForm.excludedStudentIds = []" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white">
+                  <option value="" disabled>-- เลือกห้องเรียน --</option>
+                  <option v-for="c in classrooms" :key="c" :value="c">ห้อง {{ c }}</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">เลือกงาน/สอบย่อยที่ห้องนี้ได้รับ *</label>
+                <select v-model="bulkScoreForm.assignmentId" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white">
+                  <option value="" disabled>-- เลือกงาน --</option>
+                  <option v-if="bulkScoreForm.subjectId && bulkScoreForm.targetClass && bulkScoreAssignments.length === 0" value="" disabled>ห้องนี้ยังไม่มีงานในวิชานี้</option>
+                  <option v-for="a in bulkScoreAssignments" :key="a.id" :value="a.id">{{ a.title }} ({{ a.category }}, เต็ม {{ a.maxScore }})</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">
+                  ใส่คะแนนที่ต้องการเติมให้ทั้งห้อง *
+                  <span v-if="bulkScoreSelectedAssignment" class="text-indigo-500 font-normal">(เต็ม {{ bulkScoreSelectedAssignment.maxScore }})</span>
+                </label>
+                <input type="number" min="0" :max="bulkScoreSelectedAssignment ? bulkScoreSelectedAssignment.maxScore : undefined" v-model.number="bulkScoreForm.scoreValue" placeholder="เช่น 8" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              </div>
+
+              <button @click="applyBulkScore" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-floppy-disk"></i> บันทึกคะแนนให้ทั้งห้อง
+              </button>
+              <p class="text-[10px] text-slate-400">
+                <i class="fa-solid fa-circle-info mr-0.5"></i> ระบบจะเติมคะแนนนี้ให้นักเรียนทุกคนในห้องที่เลือก ยกเว้นคนที่ติ๊กออกทางด้านขวา
+              </p>
+            </div>
+
+            <!-- Right: Exception list (ยกเว้นใครบ้าง) -->
+            <div class="lg:col-span-2 border border-slate-200 rounded-xl overflow-hidden">
+              <div class="bg-slate-50 px-4 py-2.5 border-b border-slate-200 flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-700">
+                  รายชื่อนักเรียนห้อง {{ bulkScoreForm.targetClass || '-' }} ({{ bulkScoreStudents.length }} คน) — ติ๊กออกเพื่อ "ยกเว้น" ไม่ให้ได้คะแนนนี้
+                </span>
+                <div class="flex items-center gap-2 text-[11px]">
+                  <button @click="bulkScoreForm.excludedStudentIds = []" class="text-indigo-600 hover:underline font-semibold">เลือกทั้งหมด</button>
+                  <span class="text-slate-300">|</span>
+                  <button @click="bulkScoreForm.excludedStudentIds = bulkScoreStudents.map(st => st.id)" class="text-rose-500 hover:underline font-semibold">ยกเว้นทั้งหมด</button>
+                </div>
+              </div>
+              <div v-if="!bulkScoreForm.targetClass" class="p-6 text-center text-slate-400 text-xs">กรุณาเลือกห้องเรียนก่อน</div>
+              <div v-else-if="bulkScoreStudents.length === 0" class="p-6 text-center text-slate-400 text-xs">ไม่มีนักเรียนในห้องนี้</div>
+              <div v-else class="max-h-60 overflow-y-auto custom-scrollbar divide-y divide-slate-100">
+                <label v-for="st in bulkScoreStudents" :key="st.id" class="flex items-center gap-2.5 px-4 py-2 text-xs hover:bg-slate-50 cursor-pointer" :class="bulkScoreForm.excludedStudentIds.includes(st.id) ? 'bg-rose-50/50' : ''">
+                  <input type="checkbox" :checked="!bulkScoreForm.excludedStudentIds.includes(st.id)" @change="toggleBulkExclude(st.id)" class="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                  <span class="font-medium text-slate-500 w-8">{{ st.no }}</span>
+                  <span class="font-semibold text-slate-800 flex-1">{{ getFullName(st) }}</span>
+                  <span v-if="bulkScoreForm.excludedStudentIds.includes(st.id)" class="text-[10px] bg-rose-100 text-rose-600 px-2 py-0.5 rounded-full font-bold">ยกเว้น</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Classroom Filter + Student Search + Task Status Download -->
+        <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center gap-3">
+          <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-2 rounded-lg border border-slate-200 text-xs">
+            <span class="text-slate-500"><i class="fa-solid fa-users text-indigo-500"></i></span>
+            <label class="text-slate-500 font-medium">ห้องเรียน:</label>
+            <select v-model="filters.classId" class="bg-transparent font-bold text-slate-700 focus:outline-none cursor-pointer">
+              <option value="ALL">ทุกห้องเรียน</option>
+              <option v-for="c in classrooms" :key="c" :value="c">ห้อง {{ c }}</option>
+            </select>
+          </div>
+
+          <div class="flex items-center gap-2 flex-1 min-w-[220px] bg-slate-100 px-3 py-2 rounded-lg border border-slate-200">
+            <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs"></i>
+            <input type="text" v-model="scoreSearchQuery" placeholder="ค้นหาชื่อ/รหัสนักเรียนที่ต้องการกรอกคะแนน..." class="bg-transparent text-xs w-full outline-none text-slate-700 placeholder:text-slate-400">
+            <button v-if="scoreSearchQuery" @click="scoreSearchQuery = ''" class="text-slate-400 hover:text-slate-600">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+
+          <button @click="exportStudentTaskStatus" class="bg-slate-800 hover:bg-slate-900 text-white text-xs px-3.5 py-2 rounded-xl font-bold shadow-sm transition-all flex items-center gap-1.5 whitespace-nowrap">
+            <i class="fa-solid fa-file-arrow-down"></i> ดาวน์โหลดไฟล์งานนักเรียน
+          </button>
+        </div>
+
+        <!-- Info Header Banner -->
+        <div class="bg-[#1E293B] text-white p-5 rounded-2xl shadow-sm flex flex-wrap justify-between items-center gap-4">
+          <div>
+            <span class="bg-blue-600/80 text-white text-[10px] font-semibold px-2.5 py-1 rounded-md uppercase tracking-wider">
+              วิชา: {{ currentSubject.code }} {{ currentSubject.name }} (ช่วง {{ scorePeriod }})
+            </span>
+            <h3 class="text-lg font-bold mt-2">
+              คะแนนเก็บ {{ currentSubjectStructure[scorePeriod].attendance + currentSubjectStructure[scorePeriod].work + currentSubjectStructure[scorePeriod].quiz }} 
+              (เข้าเรียน {{ currentSubjectStructure[scorePeriod].attendance }} + งาน {{ currentSubjectStructure[scorePeriod].work }} + สอบย่อย {{ currentSubjectStructure[scorePeriod].quiz }}) 
+              + สอบใหญ่ {{ currentSubjectStructure[scorePeriod].exam }} = {{ currentSubjectStructure[scorePeriod].total }} คะแนน
+            </h3>
+          </div>
+          <div class="text-right text-xs text-slate-300">
+            <p>จำนวนชิ้นงาน: <span class="font-bold text-white">{{ filteredAssignments('งาน').length }} งาน</span></p>
+            <p>จำนวนสอบย่อย: <span class="font-bold text-white">{{ filteredAssignments('สอบย่อย').length }} ครั้ง</span></p>
+          </div>
+        </div>
+
+        <!-- Interactive Score Table -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="overflow-x-auto custom-scrollbar">
+            <table class="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold text-center">
+                  <th class="py-3 px-3 w-12 border-r border-slate-200">เลขที่</th>
+                  <th class="py-3 px-4 text-left border-r border-slate-200 min-w-[180px]">ชื่อ-นามสกุล</th>
+                  <th class="py-3 px-3 border-r border-slate-200 bg-emerald-50 text-emerald-800 min-w-[100px]">
+                    เข้าเรียน<br><span class="text-[10px] font-normal">(เต็ม {{ currentSubjectStructure[scorePeriod].attendance }})</span>
+                  </th>
+
+                  <th v-for="work in filteredAssignments('งาน')" :key="work.id" class="py-3 px-3 border-r border-slate-200 bg-blue-50/50 text-blue-900 min-w-[110px]">
+                    {{ work.title }}<br><span class="text-[10px] font-normal text-slate-500">(เต็ม {{ work.maxScore }})</span>
+                    <div v-if="work.attachment" class="text-[9px] text-blue-600 underline mt-0.5">
+                      <a :href="work.attachment" target="_blank"><i class="fa-solid fa-paperclip"></i> ไฟล์/แนบ</a>
+                    </div>
+                  </th>
+
+                  <th class="py-3 px-3 border-r border-slate-200 bg-indigo-50 text-indigo-900 font-bold min-w-[100px]">
+                    รวมงาน<br><span class="text-[10px] font-normal text-indigo-600">(แปลงเต็ม {{ currentSubjectStructure[scorePeriod].work }})</span>
+                  </th>
+
+                  <th v-for="quiz in filteredAssignments('สอบย่อย')" :key="quiz.id" class="py-3 px-3 border-r border-slate-200 bg-purple-50/50 text-purple-900 min-w-[110px]">
+                    {{ quiz.title }}<br><span class="text-[10px] font-normal text-slate-500">(เต็ม {{ quiz.maxScore }})</span>
+                  </th>
+
+                  <th class="py-3 px-3 border-r border-slate-200 bg-purple-100 text-purple-900 font-bold min-w-[100px]">
+                    รวมสอบย่อย<br><span class="text-[10px] font-normal text-purple-700">(แปลงเต็ม {{ currentSubjectStructure[scorePeriod].quiz }})</span>
+                  </th>
+                  <th class="py-3 px-3 border-r border-slate-200 bg-amber-50 text-amber-900 min-w-[100px]">
+                    สอบ{{ scorePeriod }}<br><span class="text-[10px] font-normal text-amber-700">(เต็ม {{ currentSubjectStructure[scorePeriod].exam }})</span>
+                  </th>
+                  <th class="py-3 px-3 bg-slate-900 text-white font-bold min-w-[110px]">
+                    รวม {{ scorePeriod }}<br><span class="text-[10px] font-normal text-slate-300">(เต็ม {{ currentSubjectStructure[scorePeriod].total }})</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <tr v-if="scoreTableStudents.length === 0">
+                  <td colspan="10" class="text-center py-8 text-slate-400">{{ scoreSearchQuery ? 'ไม่พบนักเรียนที่ค้นหา' : 'ยังไม่มีรายชื่อนักเรียนในตาราง' }}</td>
+                </tr>
+                <tr v-for="student in scoreTableStudents" :key="student.id" class="hover:bg-slate-50/80 transition">
+                  <td class="py-3 px-3 text-center border-r border-slate-100 font-medium text-slate-500">{{ student.no }}</td>
+                  <td class="py-3 px-4 border-r border-slate-100 font-semibold text-slate-800">{{ getFullName(student) }}</td>
+                  
+                  <td class="py-3 px-3 text-center border-r border-slate-100 bg-emerald-50/30 text-emerald-700 font-bold">
+                    {{ calculateAttendanceScore(student).toFixed(1) }}
+                  </td>
+                  
+                  <td v-for="work in filteredAssignments('งาน')" :key="work.id" class="py-2 px-2 text-center border-r border-slate-100">
+                    <input type="number" v-model.number="student.scores[work.id]" class="w-16 text-center border border-slate-300 rounded-lg py-1 px-1 focus:ring-2 focus:ring-blue-500 outline-none font-medium">
+                  </td>
+
+                  <td class="py-3 px-3 text-center border-r border-slate-100 bg-indigo-50/30 font-bold text-indigo-600">
+                    {{ calculateTotalWorkScore(student).toFixed(1) }}
+                  </td>
+
+                  <td v-for="quiz in filteredAssignments('สอบย่อย')" :key="quiz.id" class="py-2 px-2 text-center border-r border-slate-100">
+                    <input type="number" v-model.number="student.scores[quiz.id]" class="w-16 text-center border border-slate-300 rounded-lg py-1 px-1 focus:ring-2 focus:ring-purple-500 outline-none font-medium">
+                  </td>
+
+                  <td class="py-3 px-3 text-center border-r border-slate-100 bg-purple-50/50 font-bold text-purple-700">
+                    {{ calculateTotalQuizScore(student).toFixed(1) }}
+                  </td>
+
+                  <td class="py-2 px-2 text-center border-r border-slate-100 bg-amber-50/20">
+                    <input type="number" v-model.number="student.examScores[scorePeriod]" class="w-16 text-center border border-slate-300 rounded-lg py-1 px-1 focus:ring-2 focus:ring-amber-500 outline-none font-medium">
+                  </td>
+
+                  <td class="py-3 px-3 text-center bg-slate-900/5 font-extrabold text-slate-900 text-base">
+                    {{ calculatePeriodTotal(student).toFixed(1) }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ================= PAGE 2: ASSIGNMENT & VOCAB (มอบหมายงาน & คำศัพท์) ================= -->
+      <div v-if="currentTab === 'assignment'" class="space-y-6">
+        <div class="flex border-b border-slate-200 gap-4">
+          <button @click="assignmentSubTab = 'normal'" :class="['pb-2 text-sm font-bold border-b-2 transition-all', assignmentSubTab === 'normal' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-400 hover:text-slate-600']">
+            <i class="fa-solid fa-file-pen mr-1"></i> มอบหมายชิ้นงาน / แบบทดสอบทั่วไป
+          </button>
+          <button @click="assignmentSubTab = 'vocab'" :class="['pb-2 text-sm font-bold border-b-2 transition-all', assignmentSubTab === 'vocab' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-400 hover:text-slate-600']">
+            <i class="fa-solid fa-spell-check mr-1"></i> คลังคำศัพท์สำหรับทดสอบ (ฟัง พูด อ่าน เขียน)
+          </button>
+        </div>
+
+        <!-- Normal Assignments Sub-tab -->
+        <div v-if="assignmentSubTab === 'normal'" class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm max-w-3xl mx-auto space-y-5">
+          <h3 class="font-bold text-slate-800 text-base border-b border-slate-100 pb-3">ฟอร์มสร้างชิ้นงาน / มอบหมายงานใหม่</h3>
+          
+          <form @submit.prevent="saveAssignment" class="space-y-4 text-xs">
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">ชื่อชิ้นงาน / แบบทดสอบ *</label>
+              <input type="text" v-model="newAssignment.title" placeholder="เช่น ใบงานที่ 1 การเขียนบรรยาย" required class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">หมวดหมู่คะแนน *</label>
+                <select v-model="newAssignment.category" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                  <option value="งาน">คะแนนงาน (หารตามสัดส่วนวิชา)</option>
+                </select>
+                <p class="text-[10px] text-slate-400 mt-1">
+                  <i class="fa-solid fa-circle-info mr-0.5"></i> ต้องการสร้างแบบทดสอบ/สอบย่อย? ไปที่แท็บ
+                  <button type="button" @click="assignmentSubTab = 'vocab'" class="text-blue-600 font-bold hover:underline">คลังคำศัพท์/บทเรียนทดสอบ</button>
+                </p>
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">ช่วงการเก็บคะแนน *</label>
+                <select v-model="newAssignment.period" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                  <option value="กลางภาค">กลางภาค</option>
+                  <option value="ปลายภาค">ปลายภาค</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">คะแนนเต็ม *</label>
+                <input type="number" v-model.number="newAssignment.maxScore" min="1" required class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">เลือกวิชา *</label>
+                <select v-model="newAssignment.subjectCode" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                  <option value="" disabled>-- เลือกวิชา --</option>
+                  <option v-for="s in subjects" :key="s.id" :value="s.code">{{ s.code }} {{ s.name }}</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">มอบหมายให้ห้องเรียน *</label>
+                <select v-model="newAssignment.targetClass" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                  <option value="" disabled>-- เลือกห้องเรียน --</option>
+                  <option v-for="c in classrooms" :key="c" :value="c">ห้อง {{ c }}</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">กำหนดส่ง (Due Date)</label>
+              <input type="date" v-model="newAssignment.dueDate" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+
+            <div class="border-t border-slate-100 pt-3 space-y-2">
+              <label class="block font-semibold text-slate-700">แนบไฟล์สั่งงาน หรือ ลิงก์เอกสารประกอบ</label>
+              <div class="flex gap-4">
+                <label class="flex items-center gap-1.5 cursor-pointer">
+                  <input type="radio" value="file" v-model="attachmentType" class="text-blue-600">
+                  <span>แนบไฟล์ (PDF, Word, รูปภาพ)</span>
+                </label>
+                <label class="flex items-center gap-1.5 cursor-pointer">
+                  <input type="radio" value="link" v-model="attachmentType" class="text-blue-600">
+                  <span>แนบลิงก์ (Google Drive/URL)</span>
+                </label>
+              </div>
+
+              <div v-if="attachmentType === 'file'" class="mt-2">
+                <input type="file" @change="handleFileUpload" class="block w-full text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+              </div>
+
+              <div v-if="attachmentType === 'link'" class="mt-2">
+                <input v-model="newAssignment.attachment" type="url" placeholder="https://drive.google.com/..." class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:ring-2 focus:ring-blue-500 outline-none">
+              </div>
+            </div>
+
+            <div class="pt-2 flex gap-2">
+              <button type="submit" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl shadow-md transition-all text-xs flex items-center justify-center gap-1">
+                <i class="fa-solid fa-plus-circle"></i> {{ editingAssignmentId ? 'บันทึกการแก้ไขชิ้นงาน' : 'บันทึกและมอบหมายงาน' }}
+              </button>
+              <button v-if="editingAssignmentId" type="button" @click="editingAssignmentId = null; newAssignment = { title: '', category: 'งาน', period: 'กลางภาค', maxScore: 10, subjectCode: currentSubject.code, targetClass: classrooms[0] || '', dueDate: '', attachment: '' }" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold px-4 rounded-xl transition-all text-xs">
+                ยกเลิก
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Vocab Bank -->
+        <div v-if="assignmentSubTab === 'vocab'" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="space-y-4">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <div class="border-b border-slate-100 pb-2">
+                <h3 class="font-bold text-slate-800 text-sm">สร้างคลังคำศัพท์/บทเรียนทดสอบ</h3>
+                <p class="text-[11px] text-slate-500">เลือกทักษะที่ต้องการทดสอบ อัปโหลดไฟล์สื่อ และกำหนดคะแนนเต็ม</p>
+              </div>
+
+              <div class="space-y-3 text-xs">
+                <div>
+                  <label class="block font-semibold text-slate-700 mb-1">เลือกทักษะที่ต้องการทดสอบ *</label>
+                  <select v-model="vocabLessonForm.skillType" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none font-bold text-blue-900 bg-blue-50/50">
+                    <option value="ฟัง">🎧 การฟัง (Listening)</option>
+                    <option value="พูด">🗣️ การพูด (Speaking)</option>
+                    <option value="อ่าน">📖 การอ่าน (Reading)</option>
+                    <option value="เขียน">✍️ การเขียน (Writing)</option>
+                    <option value="ทดสอบท้ายบท">📝 ทดสอบท้ายบท (End of Chapter Test)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block font-semibold text-slate-700 mb-1">ชื่อบทเรียน / ครั้งที่สอบ *</label>
+                  <input type="text" v-model="vocabLessonForm.title" placeholder="เช่น บทที่ 1: การสะกดคำพื้นฐาน" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                </div>
+
+                <div>
+                  <label class="block font-semibold text-slate-700 mb-1">คะแนนเต็มประจำบท *</label>
+                  <input type="number" v-model.number="vocabLessonForm.maxScore" min="1" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                </div>
+
+                <div>
+                  <label class="block font-semibold text-slate-700 mb-1">อัปโหลดไฟล์/รูปภาพสื่อคำศัพท์ (PNG/JPG/WEBP)</label>
+                  <div class="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl p-4 text-center bg-slate-50/50 cursor-pointer transition-all relative">
+                    <input type="file" accept="image/*" @change="handleVocabFileUpload" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                    <div v-if="!vocabLessonForm.filePreview" class="space-y-1">
+                      <i class="fa-solid fa-cloud-arrow-up text-2xl text-blue-500 block"></i>
+                      <span class="text-xs font-semibold text-slate-700 block">คลิก หรือ ลากไฟล์รูปภาพสื่อคำศัพท์มาวาง</span>
+                      <span class="text-[10px] text-slate-400">รูปภาพบัตรคำ / ใบงานคำศัพท์</span>
+                    </div>
+                    <div v-else class="space-y-2">
+                      <img :src="vocabLessonForm.filePreview" class="max-h-36 mx-auto rounded-lg border border-slate-200 shadow-sm object-contain">
+                      <button @click.stop="vocabLessonForm.filePreview = null" class="text-[11px] text-rose-500 font-bold hover:underline">
+                        <i class="fa-solid fa-trash mr-1"></i> ลบรูปภาพ
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex gap-2">
+                  <button @click="saveVocabLesson" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-2.5 rounded-xl shadow-md transition-all flex items-center justify-center gap-1">
+                    <i class="fa-solid fa-floppy-disk"></i> {{ editingVocabLessonId ? 'บันทึกการแก้ไขบทเรียน' : 'บันทึกบทเรียนทดสอบคำศัพท์' }}
+                  </button>
+                  <button v-if="editingVocabLessonId" @click="cancelEditVocabLesson" type="button" class="bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold py-2.5 px-3 rounded-xl transition-all">
+                    ยกเลิก
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+              <h4 class="font-bold text-xs text-slate-800 border-b border-slate-100 pb-2 flex justify-between items-center">
+                <span><i class="fa-solid fa-boxes-stacked text-blue-600 mr-1"></i> ประวัติบทเรียนในคลัง ({{ vocabLessons.length }})</span>
+              </h4>
+              <div v-if="vocabLessons.length === 0" class="text-center py-4 text-slate-400 text-xs">
+                ยังไม่มีบทเรียนทดสอบในระบบ
+              </div>
+              <div v-else class="space-y-2 max-h-64 overflow-y-auto custom-scrollbar pr-1">
+                <div v-for="lesson in vocabLessons" :key="lesson.id" 
+                  @click="activeLessonId = lesson.id"
+                  :class="['p-2.5 rounded-xl border text-xs cursor-pointer transition-all flex items-center justify-between gap-2',
+                    activeLessonId === lesson.id ? 'bg-blue-50 border-blue-400 text-blue-900 shadow-sm' : 'bg-slate-50/50 border-slate-200 hover:bg-slate-100']">
+                  <div class="flex items-center gap-2 overflow-hidden">
+                    <img v-if="lesson.fileUrl" :src="lesson.fileUrl" class="w-9 h-9 rounded object-cover border border-slate-200 flex-shrink-0">
+                    <div v-else class="w-9 h-9 rounded bg-slate-200 flex items-center justify-center text-slate-500 flex-shrink-0 font-bold text-[10px]">
+                      {{ lesson.skillType }}
+                    </div>
+                    <div class="truncate">
+                      <div class="flex items-center gap-1.5">
+                        <span :class="['text-[9px] px-1.5 py-0.2 rounded font-bold text-white', getSkillBadgeColor(lesson.skillType)]">
+                          {{ lesson.skillType }}
+                        </span>
+                        <p class="font-bold truncate">{{ lesson.title }}</p>
+                      </div>
+                      <p class="text-[10px] text-slate-500 mt-0.5">เต็ม {{ lesson.maxScore }} คะแนน</p>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1 flex-shrink-0">
+                    <span v-if="activeLessonId === lesson.id" class="text-[10px] bg-blue-600 text-white px-2 py-0.5 rounded-full font-bold">เลือกอยู่</span>
+                    <button @click.stop="editVocabLesson(lesson)" title="แก้ไข" class="w-6 h-6 flex items-center justify-center rounded-lg bg-white border border-slate-200 text-blue-600 hover:bg-blue-50 transition">
+                      <i class="fa-solid fa-pen-to-square text-[10px]"></i>
+                    </button>
+                    <button @click.stop="deleteVocabLesson(lesson.id)" title="ลบ" class="w-6 h-6 flex items-center justify-center rounded-lg bg-white border border-slate-200 text-rose-600 hover:bg-rose-50 transition">
+                      <i class="fa-solid fa-trash-can text-[10px]"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div class="flex flex-wrap justify-between items-center border-b border-slate-100 pb-3 gap-2">
+              <div>
+                <h3 class="font-bold text-slate-800 text-sm">บันทึก & แก้ไขคะแนนทดสอบทักษะย้อนหลัง</h3>
+                <p class="text-xs text-slate-500">เลือกบทเรียนเพื่อตรวจเช็กย้อนหลัง หรือแก้ไขคะแนนเมื่อลงคะแนนผิดพลาดได้ตลอดเวลา</p>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
+                  <span class="text-slate-500 font-bold">เลือกดูบทเรียน:</span>
+                  <select v-model="activeLessonId" class="bg-transparent font-semibold text-slate-800 focus:outline-none cursor-pointer">
+                    <option v-for="ls in vocabLessons" :key="ls.id" :value="ls.id">
+                      [{{ ls.skillType }}] {{ ls.title }} (เต็ม {{ ls.maxScore }})
+                    </option>
+                  </select>
+                </div>
+
+                <button @click="saveVocabScores" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-3.5 py-1.5 rounded-lg font-bold shadow-sm transition-all flex items-center gap-1">
+                  <i class="fa-solid fa-floppy-disk"></i> บันทึกอัปเดตคะแนน
+                </button>
+              </div>
+            </div>
+
+            <div v-if="currentActiveLesson" class="bg-gradient-to-r from-slate-900 to-indigo-950 text-white rounded-xl p-4 flex items-center justify-between gap-4 shadow-sm">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <span :class="['text-[10px] px-2 py-0.5 rounded font-bold text-white', getSkillBadgeColor(currentActiveLesson.skillType)]">
+                    ทดสอบทักษะการ{{ currentActiveLesson.skillType }}
+                  </span>
+                  <span class="text-slate-400 text-xs">| คะแนนเต็ม: <strong class="text-amber-300 font-bold text-sm">{{ currentActiveLesson.maxScore }}</strong> คะแนน</span>
+                </div>
+                <h4 class="font-bold text-base text-white">{{ currentActiveLesson.title }}</h4>
+              </div>
+              <div v-if="currentActiveLesson.fileUrl">
+                <button @click="viewFullImage(currentActiveLesson.fileUrl)" class="bg-white/10 hover:bg-white/20 text-white text-xs px-3 py-1.5 rounded-lg border border-white/20 transition-all flex items-center gap-1.5 shadow-sm">
+                  <i class="fa-solid fa-file-image text-blue-300"></i> เปิดดูไฟล์สื่อคำศัพท์
+                </button>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-100 text-slate-600 border-b border-slate-200">
+                    <th class="p-2.5 pl-4 w-16">เลขที่</th>
+                    <th class="p-2.5">ชื่อ-นามสกุล</th>
+                    <th class="p-2.5 text-center w-40">คะแนนที่ได้ (แก้ไขได้)</th>
+                    <th class="p-2.5 text-center w-32">ผลการประเมิน</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <tr v-if="filteredStudents.length === 0">
+                    <td colspan="4" class="text-center py-8 text-slate-400">ยังไม่มีรายชื่อนักเรียนในห้องที่เลือก</td>
+                  </tr>
+                  <tr v-for="st in filteredStudents" :key="st.id" class="hover:bg-slate-50 transition-colors">
+                    <td class="p-2.5 pl-4 font-bold text-slate-700">{{ st.no }}</td>
+                    <td class="p-2.5 font-semibold text-slate-900">{{ getFullName(st) }}</td>
+                    <td class="p-2.5 text-center">
+                      <div class="flex items-center justify-center gap-1.5">
+                        <input 
+                          type="number" 
+                          min="0" 
+                          :max="currentActiveLesson ? currentActiveLesson.maxScore : 100" 
+                          v-model.number="st.vocabScores[activeLessonId]" 
+                          class="w-16 text-center border border-slate-300 rounded-lg p-1.5 font-bold text-blue-600 focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white shadow-inner">
+                        <span class="text-slate-400 font-bold">/ {{ currentActiveLesson ? currentActiveLesson.maxScore : 0 }}</span>
+                      </div>
+                    </td>
+                    <td class="p-2.5 text-center">
+                      <span v-if="(st.vocabScores[activeLessonId] || 0) >= ((currentActiveLesson?.maxScore || 10) * 0.5)" class="bg-emerald-100 text-emerald-700 text-[10px] font-bold px-2.5 py-1 rounded-full">
+                        <i class="fa-solid fa-circle-check mr-1"></i> ผ่านเกณฑ์
+                      </span>
+                      <span v-else class="bg-rose-100 text-rose-700 text-[10px] font-bold px-2.5 py-1 rounded-full">
+                        <i class="fa-solid fa-circle-xmark mr-1"></i> ปรับปรุง
+                      </span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= PAGE 3: ATTENDANCE TRACKER (เช็กเวลาเรียน) ================= -->
+      <div v-if="currentTab === 'attendance'" class="space-y-6">
+        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-4 flex-wrap">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-semibold text-slate-600">วันที่เช็กชื่อ:</span>
+              <input type="date" v-model="selectedDate" class="border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold focus:ring-2 focus:ring-blue-500 outline-none">
+            </div>
+          </div>
+          
+          <button @click="saveDailyAttendance" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 shadow-sm transition">
+            <i class="fa-solid fa-floppy-disk"></i> บันทึกการเช็กชื่อประจำวัน
+          </button>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+            <h3 class="text-sm font-bold text-slate-800">เช็กชื่อประจำวัน & สรุปสถิติเวลาเรียน</h3>
+            <span class="text-xs text-slate-500">หมายเหตุ: เข้ากิจกรรมนับสิทธิ์เป็น "เข้าเรียน"</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold text-center text-xs">
+                  <th class="py-3 px-3 w-12 border-r border-slate-200">เลขที่</th>
+                  <th class="py-3 px-4 text-left border-r border-slate-200 min-w-[160px]">ชื่อ-นามสกุล</th>
+                  <th class="py-3 px-4 border-r border-slate-200 min-w-[320px]">เลือกสถานะวันนี้</th>
+                  <th class="py-3 px-4 border-r border-slate-200">สถิติสะสม (มา / สาย / ขาด / โดด / กิจกรรม)</th>
+                  <th class="py-3 px-4 border-r border-slate-200 w-24">% มาเรียน</th>
+                  <th class="py-3 px-4 w-32">สถิติล่าสุด</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 text-xs">
+                <tr v-if="filteredStudents.length === 0">
+                  <td colspan="6" class="text-center py-8 text-slate-400">ยังไม่มีรายชื่อนักเรียนในตาราง</td>
+                </tr>
+                <tr v-for="student in filteredStudents" :key="student.id" class="hover:bg-slate-50/80 transition text-center">
+                  <td class="py-3 px-3 border-r border-slate-100 font-medium text-slate-500">{{ student.no }}</td>
+                  <td class="py-3 px-4 border-r border-slate-100 font-semibold text-slate-800 text-left">
+                    {{ getFullName(student) }}
+                    <div class="text-[10px] text-slate-400 font-normal">รหัส: {{ student.code }}</div>
+                  </td>
+                  
+                  <td class="py-3 px-4 border-r border-slate-100">
+                    <div class="flex justify-center gap-1 font-semibold text-[11px]">
+                      <button @click="student.todayStatus = 'present'" :class="student.todayStatus === 'present' ? 'bg-emerald-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'" class="px-2.5 py-1.5 rounded-lg transition">มา</button>
+                      <button @click="student.todayStatus = 'late'" :class="student.todayStatus === 'late' ? 'bg-amber-500 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'" class="px-2.5 py-1.5 rounded-lg transition">สาย</button>
+                      <button @click="student.todayStatus = 'absent'" :class="student.todayStatus === 'absent' ? 'bg-rose-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'" class="px-2.5 py-1.5 rounded-lg transition">ขาด</button>
+                      <button @click="student.todayStatus = 'skip'" :class="student.todayStatus === 'skip' ? 'bg-purple-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'" class="px-2.5 py-1.5 rounded-lg transition">โดด</button>
+                      <button @click="student.todayStatus = 'activity'" :class="student.todayStatus === 'activity' ? 'bg-blue-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'" class="px-2.5 py-1.5 rounded-lg transition">กิจกรรม</button>
+                    </div>
+                  </td>
+
+                  <td class="py-3 px-4 border-r border-slate-100 text-slate-600 font-medium">
+                    <span class="text-emerald-600 font-bold">{{ student.attendance.present }}</span> / 
+                    <span class="text-amber-600 font-bold">{{ student.attendance.late }}</span> / 
+                    <span class="text-rose-600 font-bold">{{ student.attendance.absent }}</span> / 
+                    <span class="text-purple-600 font-bold">{{ student.attendance.skip }}</span> / 
+                    <span class="text-blue-600 font-bold">{{ student.attendance.activity }}</span>
+                  </td>
+
+                  <td class="py-3 px-4 border-r border-slate-100 font-extrabold text-slate-800">
+                    <span :class="calculateAttendancePercentage(student) >= 80 ? 'text-emerald-600' : 'text-rose-600'">
+                      {{ calculateAttendancePercentage(student) }}%
+                    </span>
+                  </td>
+
+                  <td class="py-3 px-4">
+                    <button @click="openStudentProfile(student)" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-xl font-semibold text-[11px] flex items-center justify-center gap-1 mx-auto transition">
+                      <i class="fa-solid fa-address-card"></i> ดูสถิติเพิ่มเติม
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+          <h4 class="font-bold text-slate-800 text-sm flex items-center gap-2">
+            <i class="fa-solid fa-clock-rotate-left text-blue-600"></i> ประวัติ/รายงานการบันทึกเวลาเรียนย้อนหลัง
+          </h4>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th class="py-2.5 px-4">วันที่บันทึก</th>
+                  <th class="py-2.5 px-4 text-center">มา (คน)</th>
+                  <th class="py-2.5 px-4 text-center">สาย (คน)</th>
+                  <th class="py-2.5 px-4 text-center">ขาด (คน)</th>
+                  <th class="py-2.5 px-4 text-center">โดด (คน)</th>
+                  <th class="py-2.5 px-4 text-center">กิจกรรม (คน)</th>
+                  <th class="py-2.5 px-4 text-right">สถานะ</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <tr v-for="log in attendanceLogs" :key="log.date">
+                  <td class="py-2.5 px-4 font-semibold text-slate-800">{{ log.date }}</td>
+                  <td class="py-2.5 px-4 text-center text-emerald-600 font-bold">{{ log.present }}</td>
+                  <td class="py-2.5 px-4 text-center text-amber-600 font-bold">{{ log.late }}</td>
+                  <td class="py-2.5 px-4 text-center text-rose-600 font-bold">{{ log.absent }}</td>
+                  <td class="py-2.5 px-4 text-center text-purple-600 font-bold">{{ log.skip }}</td>
+                  <td class="py-2.5 px-4 text-center text-blue-600 font-bold">{{ log.activity }}</td>
+                  <td class="py-2.5 px-4 text-right">
+                    <span class="bg-emerald-100 text-emerald-800 text-[10px] px-2 py-0.5 rounded font-bold">บันทึกแล้ว</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= PAGE 4: REPORTS & GRADE CALCULATOR (สรุปรายงาน & ตัดเกรด) ================= -->
+      <div v-if="currentTab === 'report'" class="space-y-6">
+        <div class="flex justify-between items-center flex-wrap gap-3">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">สรุปรายงานผลการเรียน & ตัดเกรดอัตโนมัติ</h2>
+            <p class="text-xs text-slate-500">
+              วิชา {{ currentSubject.code }} {{ currentSubject.name }} | คำนวณจากคะแนนรวมกลางภาค ({{ currentSubjectStructure['กลางภาค'].total }}) + ปลายภาค ({{ currentSubjectStructure['ปลายภาค'].total }}) = {{ currentSubjectTotalScore }} คะแนน
+            </p>
+          </div>
+          <div class="relative">
+            <button @click="showExportMenu = !showExportMenu" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3.5 py-2 rounded-xl font-bold shadow-sm transition-all flex items-center gap-1.5">
+              <i class="fa-solid fa-download"></i> ดาวน์โหลดคะแนนทั้งหมด <i class="fa-solid fa-caret-down ml-0.5"></i>
+            </button>
+            <div v-if="showExportMenu" class="absolute right-0 mt-2 w-52 bg-white rounded-xl shadow-lg border border-slate-200 z-20 overflow-hidden text-xs">
+              <button @click="exportScoresReport('xlsx'); showExportMenu = false" class="w-full text-left px-4 py-2.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium transition">
+                <i class="fa-solid fa-file-excel text-emerald-600"></i> ไฟล์ Excel (.xlsx)
+              </button>
+              <button @click="exportScoresReport('csv'); showExportMenu = false" class="w-full text-left px-4 py-2.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium border-t border-slate-100 transition">
+                <i class="fa-solid fa-file-csv text-blue-600"></i> ไฟล์ CSV (.csv)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Report Sub-tabs Navigation -->
+        <div class="flex border-b border-slate-200 gap-2 overflow-x-auto">
+          <button @click="reportSubTab = 'overview'" :class="['px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all flex items-center gap-2', reportSubTab === 'overview' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200']">
+            <i class="fa-solid fa-chart-pie"></i> ภาพรวม
+          </button>
+          <button @click="reportSubTab = 'attendance'" :class="['px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all flex items-center gap-2', reportSubTab === 'attendance' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200']">
+            <i class="fa-solid fa-clipboard-user"></i> รายงานผลการเช็กชื่อเข้าเรียน
+          </button>
+          <button @click="reportSubTab = 'grades'" :class="['px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all flex items-center gap-2', reportSubTab === 'grades' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200']">
+            <i class="fa-solid fa-graduation-cap"></i> รายงานผลการเรียน & ตัดเกรด
+          </button>
+          <button @click="reportSubTab = 'pending'" :class="['px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all flex items-center gap-2', reportSubTab === 'pending' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200']">
+            <i class="fa-solid fa-list-check"></i> ผลงานค้าง & สอบย่อย
+          </button>
+        </div>
+
+        <!-- 4.1 REPORT: OVERVIEW -->
+        <div v-if="reportSubTab === 'overview'" class="space-y-6">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <p class="text-xs text-slate-500 font-medium">นักเรียนในระบบ</p>
+              <h3 class="text-2xl font-black text-slate-800 mt-1">{{ dashboardMetrics.totalStudents }} <span class="text-xs font-normal text-slate-400">คน</span></h3>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <p class="text-xs text-slate-500 font-medium">คะแนนเฉลี่ยรวม</p>
+              <h3 class="text-2xl font-black text-emerald-600 mt-1">{{ dashboardMetrics.avgScore.toFixed(1) }} <span class="text-xs font-normal text-slate-400">/ {{ currentSubjectTotalScore }}</span></h3>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <p class="text-xs text-slate-500 font-medium">เข้าเรียนเฉลี่ย</p>
+              <h3 class="text-2xl font-black text-indigo-600 mt-1">{{ dashboardMetrics.avgAttendance.toFixed(1) }}%</h3>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <p class="text-xs text-slate-500 font-medium">นักเรียนติดเสี่ยง</p>
+              <h3 class="text-2xl font-black text-rose-600 mt-1">{{ dashboardMetrics.atRiskCount }} <span class="text-xs font-normal text-slate-400">คน</span></h3>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <button @click="reportSubTab = 'attendance'" class="bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-5 shadow-sm text-left transition flex items-center justify-between gap-3">
+              <div>
+                <h4 class="font-bold text-slate-800 text-sm"><i class="fa-solid fa-clipboard-user text-blue-600 mr-1.5"></i> รายงานผลการเช็กชื่อเข้าเรียน</h4>
+                <p class="text-xs text-slate-500 mt-1">ดูแผนภูมิวงกลมและสถิติการเข้าเรียนรายห้อง/รายบุคคล</p>
+              </div>
+              <i class="fa-solid fa-chevron-right text-slate-400"></i>
+            </button>
+            <button @click="reportSubTab = 'grades'" class="bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-5 shadow-sm text-left transition flex items-center justify-between gap-3">
+              <div>
+                <h4 class="font-bold text-slate-800 text-sm"><i class="fa-solid fa-graduation-cap text-emerald-600 mr-1.5"></i> รายงานผลการเรียน & ตัดเกรดอัตโนมัติ</h4>
+                <p class="text-xs text-slate-500 mt-1">เลือกระดับชั้น ห้องเรียน วิชา และค้นหานักเรียนรายบุคคล</p>
+              </div>
+              <i class="fa-solid fa-chevron-right text-slate-400"></i>
+            </button>
+            <button @click="reportSubTab = 'pending'" class="bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-5 shadow-sm text-left transition flex items-center justify-between gap-3">
+              <div>
+                <h4 class="font-bold text-slate-800 text-sm"><i class="fa-solid fa-list-check text-rose-600 mr-1.5"></i> สรุปผลงานค้าง & สอบย่อย</h4>
+                <p class="text-xs text-slate-500 mt-1">ดูภาพรวมการส่งงานรายห้อง/รายวิชา/รายบุคคล พร้อมค้นหาชื่อนักเรียน</p>
+              </div>
+              <i class="fa-solid fa-chevron-right text-slate-400"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- 4.2 REPORT: ATTENDANCE PIE CHART -->
+        <div v-if="reportSubTab === 'attendance'" class="space-y-6">
+          <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center gap-3">
+            <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
+              <span class="text-slate-500 font-medium">ห้องเรียน:</span>
+              <select v-model="reportAttendanceClass" @change="reportAttendanceStudentId = ''" class="bg-transparent font-bold text-slate-700 focus:outline-none cursor-pointer">
+                <option value="ALL">ทุกห้องเรียน</option>
+                <option v-for="c in classrooms" :key="c" :value="c">ห้อง {{ c }}</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
+              <span class="text-slate-500 font-medium">นักเรียนรายบุคคล:</span>
+              <select v-model="reportAttendanceStudentId" class="bg-transparent font-bold text-slate-700 focus:outline-none cursor-pointer">
+                <option value="">ภาพรวมทั้งห้อง/ทุกห้อง</option>
+                <option v-for="st in reportAttendanceScopeStudents" :key="st.id" :value="st.id">{{ getFullName(st) }} (เลขที่ {{ st.no }})</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm grid grid-cols-1 lg:grid-cols-3 gap-6 items-center">
+            <div class="flex flex-col items-center justify-center gap-3">
+              <div class="w-48 h-48 rounded-full shadow-inner border-4 border-white ring-1 ring-slate-200" :style="{ background: buildPieGradient(reportAttendanceTargetData) }"></div>
+              <p class="text-xs text-slate-500 font-semibold">
+                {{ reportAttendanceSelectedStudent ? getFullName(reportAttendanceSelectedStudent) : (reportAttendanceClass === 'ALL' ? 'ภาพรวมทุกห้องเรียน' : 'ภาพรวมห้อง ' + reportAttendanceClass) }}
+              </p>
+            </div>
+
+            <div class="lg:col-span-2 space-y-2.5 text-xs">
+              <div v-if="reportAttendanceTotal === 0" class="text-center py-6 text-slate-400">ยังไม่มีข้อมูลการเช็กชื่อในขอบเขตที่เลือก</div>
+              <template v-else>
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50 border border-emerald-100">
+                  <span class="flex items-center gap-2 font-semibold text-emerald-800"><span class="w-3 h-3 rounded-full bg-emerald-500"></span> มาเรียน (มา)</span>
+                  <span class="font-bold text-emerald-700">{{ reportAttendanceTargetData.present }} ครั้ง ({{ Math.round(reportAttendanceTargetData.present / reportAttendanceTotal * 100) }}%)</span>
+                </div>
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-amber-50 border border-amber-100">
+                  <span class="flex items-center gap-2 font-semibold text-amber-800"><span class="w-3 h-3 rounded-full bg-amber-500"></span> สาย</span>
+                  <span class="font-bold text-amber-700">{{ reportAttendanceTargetData.late }} ครั้ง ({{ Math.round(reportAttendanceTargetData.late / reportAttendanceTotal * 100) }}%)</span>
+                </div>
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-rose-50 border border-rose-100">
+                  <span class="flex items-center gap-2 font-semibold text-rose-800"><span class="w-3 h-3 rounded-full bg-rose-500"></span> ขาด</span>
+                  <span class="font-bold text-rose-700">{{ reportAttendanceTargetData.absent }} ครั้ง ({{ Math.round(reportAttendanceTargetData.absent / reportAttendanceTotal * 100) }}%)</span>
+                </div>
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-purple-50 border border-purple-100">
+                  <span class="flex items-center gap-2 font-semibold text-purple-800"><span class="w-3 h-3 rounded-full bg-purple-500"></span> โดด</span>
+                  <span class="font-bold text-purple-700">{{ reportAttendanceTargetData.skip }} ครั้ง ({{ Math.round(reportAttendanceTargetData.skip / reportAttendanceTotal * 100) }}%)</span>
+                </div>
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-blue-50 border border-blue-100">
+                  <span class="flex items-center gap-2 font-semibold text-blue-800"><span class="w-3 h-3 rounded-full bg-blue-500"></span> กิจกรรม</span>
+                  <span class="font-bold text-blue-700">{{ reportAttendanceTargetData.activity }} ครั้ง ({{ Math.round(reportAttendanceTargetData.activity / reportAttendanceTotal * 100) }}%)</span>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- Per-student breakdown table within scope -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-4 border-b border-slate-200 bg-slate-50/50">
+              <span class="text-xs font-bold text-slate-800">สถิติการเข้าเรียนรายบุคคล ({{ reportAttendanceScopeStudents.length }} คน)</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-100 text-slate-700 border-b border-slate-200 text-center font-bold">
+                    <th class="p-3 text-left w-12">เลขที่</th>
+                    <th class="p-3 text-left min-w-[160px]">ชื่อ-นามสกุล</th>
+                    <th class="p-3">ห้อง</th>
+                    <th class="p-3 text-emerald-700">มา</th>
+                    <th class="p-3 text-amber-700">สาย</th>
+                    <th class="p-3 text-rose-700">ขาด</th>
+                    <th class="p-3 text-purple-700">โดด</th>
+                    <th class="p-3 text-blue-700">กิจกรรม</th>
+                    <th class="p-3">% เข้าเรียน</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-center">
+                  <tr v-if="reportAttendanceScopeStudents.length === 0">
+                    <td colspan="9" class="text-center py-8 text-slate-400">ยังไม่มีรายชื่อนักเรียน</td>
+                  </tr>
+                  <tr v-for="st in reportAttendanceScopeStudents" :key="st.id" :class="['hover:bg-slate-50 cursor-pointer', reportAttendanceStudentId === st.id ? 'bg-blue-50/60' : '']" @click="reportAttendanceStudentId = st.id">
+                    <td class="p-3 text-left font-medium text-slate-500">{{ st.no }}</td>
+                    <td class="p-3 text-left font-semibold text-slate-900">{{ getFullName(st) }}</td>
+                    <td class="p-3 font-medium text-slate-600">{{ st.class }}</td>
+                    <td class="p-3 font-bold text-emerald-600">{{ st.attendance.present }}</td>
+                    <td class="p-3 font-bold text-amber-600">{{ st.attendance.late }}</td>
+                    <td class="p-3 font-bold text-rose-600">{{ st.attendance.absent }}</td>
+                    <td class="p-3 font-bold text-purple-600">{{ st.attendance.skip }}</td>
+                    <td class="p-3 font-bold text-blue-600">{{ st.attendance.activity }}</td>
+                    <td class="p-3 font-bold" :class="calculateAttendancePercentage(st) < 80 ? 'text-rose-600' : 'text-slate-700'">{{ calculateAttendancePercentage(st) }}%</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4.3 REPORT: GRADE REPORT & AUTO GRADING -->
+        <div v-if="reportSubTab === 'grades'" class="space-y-6">
+          <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center gap-3">
+            <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
+              <span class="text-slate-500 font-medium">ระดับชั้น:</span>
+              <select v-model="reportGradeLevel" @change="reportGradeClass = 'ALL'" class="bg-transparent font-bold text-slate-700 focus:outline-none cursor-pointer">
+                <option value="ALL">ทุกระดับชั้น</option>
+                <option v-for="g in assignmentGradeLevels" :key="g" :value="g">ระดับชั้น {{ g }}</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
+              <span class="text-slate-500 font-medium">ห้องเรียน:</span>
+              <select v-model="reportGradeClass" class="bg-transparent font-bold text-slate-700 focus:outline-none cursor-pointer">
+                <option value="ALL">ทุกห้องเรียน</option>
+                <option v-for="c in reportGradeClassesForLevel" :key="c" :value="c">ห้อง {{ c }}</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
+              <span class="text-slate-500"><i class="fa-solid fa-book text-blue-500"></i></span>
+              <span class="text-slate-500 font-medium">วิชา:</span>
+              <select v-model="filters.subjectId" class="bg-transparent font-bold text-slate-700 focus:outline-none cursor-pointer">
+                <option v-for="s in subjects" :key="s.id" :value="s.id">{{ s.code }} {{ s.name }}</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-2 flex-1 min-w-[200px] bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
+              <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs"></i>
+              <input type="text" v-model="reportGradeSearchQuery" placeholder="ค้นหาชื่อ/รหัสนักเรียน..." class="bg-transparent text-xs w-full outline-none text-slate-700 placeholder:text-slate-400">
+              <button v-if="reportGradeSearchQuery" @click="reportGradeSearchQuery = ''" class="text-slate-400 hover:text-slate-600">
+                <i class="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-4 border-b border-slate-200 flex justify-between items-center bg-slate-50/50">
+              <span class="text-xs font-bold text-slate-800">ตารางสรุปเกรดประจำวิชา {{ currentSubject.code }} {{ currentSubject.name }} ({{ reportGradeStudents.length }} คน)</span>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-100 text-slate-700 border-b border-slate-200 text-center font-bold">
+                    <th class="p-3 text-left w-12">เลขที่</th>
+                    <th class="p-3 text-left min-w-[160px]">ชื่อ-นามสกุล</th>
+                    <th class="p-3">ห้อง</th>
+                    <th class="p-3 bg-blue-50/50">กลางภาค ({{ currentSubjectStructure['กลางภาค'].total }})</th>
+                    <th class="p-3 bg-indigo-50/50">ปลายภาค ({{ currentSubjectStructure['ปลายภาค'].total }})</th>
+                    <th class="p-3 bg-amber-50 text-amber-900"><i class="fa-solid fa-star mr-0.5"></i>คะแนนพิเศษ</th>
+                    <th class="p-3 bg-emerald-50 text-emerald-900">รวมสุทธิ ({{ currentSubjectTotalScore }})</th>
+                    <th class="p-3 bg-amber-50 text-amber-900">% เวลาเรียน</th>
+                    <th class="p-3">ระดับเกรด</th>
+                    <th class="p-3">สถานะติดเสี่ยง</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-center">
+                  <tr v-if="reportGradeStudents.length === 0">
+                    <td colspan="10" class="text-center py-8 text-slate-400">ไม่พบรายชื่อนักเรียนที่ตรงกับตัวกรอง/คำค้นหา</td>
+                  </tr>
+                  <tr v-for="st in reportGradeStudents" :key="st.id" class="hover:bg-slate-50">
+                    <td class="p-3 text-left font-medium text-slate-500">{{ st.no }}</td>
+                    <td class="p-3 text-left font-semibold text-slate-900">{{ getFullName(st) }}</td>
+                    <td class="p-3 font-medium text-slate-600">{{ st.class }}</td>
+                    <td class="p-3 font-medium text-blue-700">{{ calculatePeriodTotalByPeriod(st, 'กลางภาค').toFixed(1) }}</td>
+                    <td class="p-3 font-medium text-indigo-700">{{ calculatePeriodTotalByPeriod(st, 'ปลายภาค').toFixed(1) }}</td>
+                    <td class="p-3 font-bold text-amber-600">
+                      <span v-if="getBonusScore(st, filters.subjectId) > 0">+{{ getBonusScore(st, filters.subjectId) }}</span>
+                      <span v-else class="text-slate-300">-</span>
+                    </td>
+                    <td class="p-3 font-extrabold text-sm text-emerald-600">{{ calculateGrandTotal(st).toFixed(1) }}</td>
+                    <td class="p-3 font-bold" :class="calculateAttendancePercentage(st) < 80 ? 'text-rose-600' : 'text-slate-700'">
+                      {{ calculateAttendancePercentage(st) }}%
+                    </td>
+                    <td class="p-3">
+                      <span class="bg-slate-900 text-white font-black px-2.5 py-1 rounded-lg text-xs">
+                        {{ calculateGrade(st) }}
+                      </span>
+                    </td>
+                    <td class="p-3">
+                      <span v-if="st.missingTasks >= 3" class="bg-orange-100 text-orange-700 text-[10px] px-2 py-0.5 rounded-full font-medium mr-1">ติด ร.</span>
+                      <span v-if="calculateAttendancePercentage(st) < 80" class="bg-amber-100 text-amber-700 text-[10px] px-2 py-0.5 rounded-full font-medium">เสี่ยง มส.</span>
+                      <span v-if="st.missingTasks < 3 && calculateAttendancePercentage(st) >= 80" class="text-slate-400 text-[10px]">-</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4.4 REPORT: PENDING WORK & QUIZ SUMMARY (ผลงานค้าง & สอบย่อย) -->
+        <div v-if="reportSubTab === 'pending'" class="space-y-6">
+          <!-- Filter Bar -->
+          <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center gap-3">
+            <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
+              <span class="text-slate-500 font-medium">ระดับชั้น:</span>
+              <select v-model="reportPendingLevel" @change="reportPendingClass = 'ALL'" class="bg-transparent font-bold text-slate-700 focus:outline-none cursor-pointer">
+                <option value="ALL">ทุกระดับชั้น</option>
+                <option v-for="g in assignmentGradeLevels" :key="g" :value="g">ระดับชั้น {{ g }}</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
+              <span class="text-slate-500 font-medium">ห้องเรียน:</span>
+              <select v-model="reportPendingClass" class="bg-transparent font-bold text-slate-700 focus:outline-none cursor-pointer">
+                <option value="ALL">ทุกห้องเรียน</option>
+                <option v-for="c in reportPendingClassesForLevel" :key="c" :value="c">ห้อง {{ c }}</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
+              <span class="text-slate-500"><i class="fa-solid fa-book text-blue-500"></i></span>
+              <span class="text-slate-500 font-medium">วิชา:</span>
+              <select v-model="filters.subjectId" class="bg-transparent font-bold text-slate-700 focus:outline-none cursor-pointer">
+                <option v-for="s in subjects" :key="s.id" :value="s.id">{{ s.code }} {{ s.name }}</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-2 flex-1 min-w-[200px] bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
+              <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs"></i>
+              <input type="text" v-model="reportPendingSearchQuery" placeholder="ค้นหาชื่อ/รหัสนักเรียน..." class="bg-transparent text-xs w-full outline-none text-slate-700 placeholder:text-slate-400">
+              <button v-if="reportPendingSearchQuery" @click="reportPendingSearchQuery = ''" class="text-slate-400 hover:text-slate-600">
+                <i class="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+            <button @click="exportPendingReport()" class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3.5 py-2 rounded-xl font-bold shadow-sm transition-all">
+              <i class="fa-solid fa-download"></i> ดาวน์โหลดรายงาน
+            </button>
+          </div>
+
+          <!-- Summary Stat Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <p class="text-xs text-slate-500 font-medium">นักเรียนในขอบเขตที่เลือก</p>
+              <h3 class="text-2xl font-black text-slate-800 mt-1">{{ reportPendingStudents.length }} <span class="text-xs font-normal text-slate-400">คน</span></h3>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <p class="text-xs text-slate-500 font-medium">งาน/สอบย่อยในขอบเขตวิชานี้</p>
+              <h3 class="text-2xl font-black text-blue-600 mt-1">{{ reportPendingAssignmentsInScope.length }} <span class="text-xs font-normal text-slate-400">ชิ้น</span></h3>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <p class="text-xs text-slate-500 font-medium">ส่งงานครบแล้ว</p>
+              <h3 class="text-2xl font-black text-emerald-600 mt-1">{{ reportPendingSummary.completeCount }} <span class="text-xs font-normal text-slate-400">คน</span></h3>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <p class="text-xs text-slate-500 font-medium">มีงานค้างส่ง</p>
+              <h3 class="text-2xl font-black text-rose-600 mt-1">{{ reportPendingSummary.pendingCount }} <span class="text-xs font-normal text-slate-400">คน</span></h3>
+            </div>
+          </div>
+
+          <!-- Per-student Table -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-4 border-b border-slate-200 flex justify-between items-center bg-slate-50/50">
+              <span class="text-xs font-bold text-slate-800">
+                ภาพรวมการส่งงาน/สอบย่อย วิชา {{ currentSubject.code }} {{ currentSubject.name }}
+                ({{ reportPendingClass === 'ALL' ? (reportPendingLevel === 'ALL' ? 'ทุกห้องเรียน' : 'ระดับชั้น ' + reportPendingLevel) : 'ห้อง ' + reportPendingClass }})
+              </span>
+              <span class="text-[10px] text-slate-400">คลิกไอคอนดวงตาเพื่อดูรายละเอียดงานที่ค้างส่งเป็นรายชิ้น</span>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-100 text-slate-700 border-b border-slate-200 text-center font-bold">
+                    <th class="p-3 text-left w-12">เลขที่</th>
+                    <th class="p-3 text-left min-w-[160px]">ชื่อ-นามสกุล</th>
+                    <th class="p-3">ห้อง</th>
+                    <th class="p-3">งานทั้งหมด</th>
+                    <th class="p-3">ส่งแล้ว</th>
+                    <th class="p-3">ค้างส่ง</th>
+                    <th class="p-3 min-w-[140px]">% ส่งงาน</th>
+                    <th class="p-3">สถานะ</th>
+                    <th class="p-3 w-14">ดู</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-center">
+                  <tr v-if="reportPendingStudents.length === 0">
+                    <td colspan="9" class="text-center py-8 text-slate-400">ไม่พบรายชื่อนักเรียนที่ตรงกับตัวกรอง/คำค้นหา</td>
+                  </tr>
+                  <tr v-for="st in reportPendingStudents" :key="st.id" class="hover:bg-slate-50">
+                    <td class="p-3 text-left font-medium text-slate-500">{{ st.no }}</td>
+                    <td class="p-3 text-left font-semibold text-slate-900">{{ getFullName(st) }}</td>
+                    <td class="p-3 font-medium text-slate-600">{{ st.class }}</td>
+                    <td class="p-3 font-medium text-slate-600">{{ getStudentTaskStatus(st).total }}</td>
+                    <td class="p-3 font-bold text-emerald-600">{{ getStudentTaskStatus(st).submitted }}</td>
+                    <td class="p-3 font-bold" :class="getStudentTaskStatus(st).missingCount > 0 ? 'text-rose-600' : 'text-slate-300'">{{ getStudentTaskStatus(st).missingCount }}</td>
+                    <td class="p-3">
+                      <div class="flex items-center gap-2">
+                        <div class="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
+                          <div class="h-full rounded-full" :class="getStudentTaskStatus(st).pct >= 80 ? 'bg-emerald-500' : (getStudentTaskStatus(st).pct >= 50 ? 'bg-amber-500' : 'bg-rose-500')" :style="{ width: getStudentTaskStatus(st).pct + '%' }"></div>
+                        </div>
+                        <span class="font-bold text-slate-600 w-9 text-right">{{ getStudentTaskStatus(st).pct }}%</span>
+                      </div>
+                    </td>
+                    <td class="p-3">
+                      <span v-if="getStudentTaskStatus(st).total === 0" class="bg-slate-100 text-slate-500 text-[10px] px-2 py-0.5 rounded-full font-medium">ไม่มีชิ้นงาน</span>
+                      <span v-else-if="getStudentTaskStatus(st).missingCount === 0" class="bg-emerald-100 text-emerald-700 text-[10px] px-2 py-0.5 rounded-full font-medium">ส่งงานครบ</span>
+                      <span v-else class="bg-orange-100 text-orange-700 text-[10px] px-2 py-0.5 rounded-full font-medium">ค้างส่ง {{ getStudentTaskStatus(st).missingCount }} ชิ้น</span>
+                    </td>
+                    <td class="p-3">
+                      <button @click="openPendingDetail(st)" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-500 hover:text-blue-600 transition flex items-center justify-center" title="ดูรายละเอียดงานที่ค้างส่ง">
+                        <i class="fa-solid fa-eye"></i>
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= PAGE 5: NEW BACKEND SETTINGS (ระบบหลังบ้าน) ================= -->
+      <div v-if="currentTab === 'settings'" class="space-y-6">
+        
+        <!-- Settings Header Banner -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex justify-between items-center">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <i class="fa-solid fa-gears text-blue-600"></i> ระบบจัดการหลังบ้าน (Settings & Backend)
+            </h2>
+            <p class="text-xs text-slate-500 mt-1">เพิ่ม-ลด-แก้ไข ข้อมูลวิชา ห้องเรียน ครูผู้สอน รายชื่อนักเรียน และชิ้นงานได้อย่างอิสระ</p>
+          </div>
+          <span class="bg-emerald-100 text-emerald-800 text-xs font-bold px-3 py-1.5 rounded-full border border-emerald-200 flex items-center gap-1.5">
+            <i class="fa-solid fa-link"></i> ข้อมูลเชื่อมโยงทั้งระบบ
+          </span>
+        </div>
+
+        <!-- Settings Subtabs Navigation -->
+        <div class="flex border-b border-slate-200 gap-2 overflow-x-auto">
+          <button @click="settingsSubTab = 'classrooms'" :class="['px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all flex items-center gap-2', settingsSubTab === 'classrooms' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200']">
+            <i class="fa-solid fa-school"></i> 1. ห้องเรียน
+          </button>
+          <button @click="settingsSubTab = 'students'" :class="['px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all flex items-center gap-2', settingsSubTab === 'students' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200']">
+            <i class="fa-solid fa-user-graduate"></i> 2. นักเรียนรายห้อง (นำเข้าไฟล์)
+          </button>
+          <button @click="settingsSubTab = 'subjects'" :class="['px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all flex items-center gap-2', settingsSubTab === 'subjects' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200']">
+            <i class="fa-solid fa-chalkboard-user"></i> 3. วิชา & ครูผู้สอน
+          </button>
+          <button @click="settingsSubTab = 'assignments'" :class="['px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all flex items-center gap-2', settingsSubTab === 'assignments' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200']">
+            <i class="fa-solid fa-list-check"></i> 4. จัดการชิ้นงานรายห้อง
+          </button>
+        </div>
+
+        <!-- 1. SETTINGS: CLASSROOMS -->
+        <div v-if="settingsSubTab === 'classrooms'" class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4 max-w-2xl">
+          <h3 class="font-bold text-slate-800 text-sm">จัดการห้องเรียนในระบบ</h3>
+          
+          <div class="flex gap-2">
+            <input type="text" v-model="newClassName" placeholder="พิมพ์ชื่อห้องใหม่ เช่น 1/1" class="flex-1 text-xs px-3 py-2 border rounded-xl outline-none focus:ring-2 focus:ring-blue-500">
+            <button @click="addClassroom" class="bg-blue-600 text-white text-xs px-4 py-2 rounded-xl font-bold hover:bg-blue-700 shadow-sm transition">
+              <i class="fa-solid fa-plus mr-1"></i> เพิ่มห้องเรียน
+            </button>
+          </div>
+
+          <div class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden text-xs">
+            <div v-if="classrooms.length === 0" class="p-4 text-center text-slate-400">ยังไม่มีห้องเรียนในระบบ</div>
+            <div v-for="(c, idx) in classrooms" :key="idx" class="p-3 flex justify-between items-center bg-white hover:bg-slate-50">
+              <span class="font-bold text-slate-800">ห้อง {{ c }}</span>
+              <button @click="removeClassroom(idx)" class="text-rose-500 hover:text-rose-700 font-semibold text-xs">
+                <i class="fa-solid fa-trash mr-1"></i> ลบห้อง
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. SETTINGS: STUDENTS IN ROOM -->
+        <div v-if="settingsSubTab === 'students'" class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+            <div>
+              <h3 class="font-bold text-slate-800 text-sm">เพิ่ม / นำเข้านักเรียนเข้าห้องเรียน</h3>
+              <p class="text-xs text-slate-500">เลือกห้องเรียนที่ต้องการจัดการ ก่อนทำการพิมพ์เพิ่ม หรืออัปโหลดไฟล์</p>
+            </div>
+            
+            <div class="flex items-center gap-2 bg-blue-50 p-2 rounded-xl border border-blue-200">
+              <label class="text-xs font-bold text-blue-900">เลือกห้องเรียน:</label>
+              <select v-model="settingsTargetClass" class="text-xs bg-white font-bold px-3 py-1.5 rounded-lg border border-blue-300 text-blue-800 outline-none">
+                <option value="" disabled>-- เลือกห้อง --</option>
+                <option v-for="c in classrooms" :key="c" :value="c">ห้อง {{ c }}</option>
+              </select>
+            </div>
+          </div>
+
+          <div v-if="!settingsTargetClass" class="p-8 text-center text-amber-600 bg-amber-50 rounded-xl border border-amber-200 text-xs">
+            <i class="fa-solid fa-triangle-exclamation text-xl mb-1 block"></i>
+            กรุณาสร้างห้องเรียนในแถบ "1. ห้องเรียน" และเลือกห้องเรียนก่อนทำการเพิ่มนักเรียน
+          </div>
+
+          <div v-else class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-50/50">
+              <h4 class="font-bold text-xs text-slate-800"><i class="fa-solid fa-user-plus text-blue-600 mr-1"></i> พิมพ์เพิ่มนักเรียนเข้าห้อง {{ settingsTargetClass }}</h4>
+              
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <input type="number" v-model.number="newStudentForm.no" placeholder="เลขที่" class="p-2 border rounded-lg outline-none">
+                <input type="text" v-model="newStudentForm.code" placeholder="รหัสนักเรียน" class="p-2 border rounded-lg outline-none">
+              </div>
+              <div class="grid grid-cols-3 gap-2 text-xs">
+                <select v-model="newStudentForm.prefix" class="p-2 border rounded-lg bg-white outline-none">
+                  <option value="เด็กชาย">เด็กชาย</option>
+                  <option value="เด็กหญิง">เด็กหญิง</option>
+                  <option value="นาย">นาย</option>
+                  <option value="นางสาว">นางสาว</option>
+                </select>
+                <input type="text" v-model="newStudentForm.firstName" placeholder="ชื่อ" class="p-2 border rounded-lg outline-none">
+                <input type="text" v-model="newStudentForm.lastName" placeholder="นามสกุล" class="p-2 border rounded-lg outline-none">
+              </div>
+              <button @click="addStudentManual" class="w-full bg-blue-600 text-white font-bold text-xs py-2 rounded-lg hover:bg-blue-700 shadow-sm transition">
+                บันทึกเพิ่มเข้าห้อง {{ settingsTargetClass }}
+              </button>
+            </div>
+
+            <div class="border-2 border-dashed border-blue-300 rounded-xl p-5 bg-blue-50/30 text-center space-y-3 flex flex-col justify-center items-center">
+              <i class="fa-solid fa-file-csv text-3xl text-blue-600"></i>
+              <div>
+                <h4 class="font-bold text-xs text-slate-800">นำเข้ารายชื่อด้วยไฟล์ CSV (UTF-8)</h4>
+                <p class="text-[11px] text-slate-500 mt-0.5">รองรับคอลัมน์: เลขที่, รหัส, ชื่อ, นามสกุล</p>
+              </div>
+              <label class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer transition-all shadow-sm">
+                <i class="fa-solid fa-upload mr-1"></i> เลือกไฟล์อัปโหลด
+                <input type="file" accept=".csv" @change="handleCSVImport" class="hidden">
+              </label>
+            </div>
+          </div>
+
+          <div v-if="settingsTargetClass" class="pt-2">
+            <div class="flex justify-between items-center mb-2">
+              <h4 class="font-bold text-xs text-slate-800">รายชื่อนักเรียนในห้อง {{ settingsTargetClass }} ({{ currentRoomStudents.length }} คน)</h4>
+              <button v-if="currentRoomStudents.length > 0" @click="deleteAllStudentsInRoom" class="text-xs text-rose-600 hover:text-rose-800 font-bold flex items-center gap-1">
+                <i class="fa-solid fa-trash-can"></i> ล้างข้อมูลรายชื่อยกห้อง
+              </button>
+            </div>
+
+            <div class="border border-slate-200 rounded-xl overflow-hidden">
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs table-fixed">
+                  <thead class="bg-slate-100 text-slate-600 border-b border-slate-200">
+                    <tr>
+                      <th class="p-2.5 pl-4 w-16">เลขที่</th>
+                      <th class="p-2.5 w-28">รหัส</th>
+                      <th class="p-2.5">ชื่อ-นามสกุล</th>
+                      <th class="p-2.5 text-center w-24">จัดการ</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    <tr v-if="currentRoomStudents.length === 0">
+                      <td colspan="4" class="text-center py-6 text-slate-400">ไม่มีนักเรียนในห้องนี้</td>
+                    </tr>
+                    <tr v-for="st in currentRoomStudents" :key="st.id" class="hover:bg-slate-50">
+                      <td class="p-2.5 pl-4 font-bold">{{ st.no }}</td>
+                      <td class="p-2.5 text-slate-500 font-mono truncate">{{ st.code }}</td>
+                      <td class="p-2.5 font-medium text-slate-800 truncate" :title="getFullName(st)">
+                        {{ getFullName(st) }}
+                      </td>
+                      <td class="p-2.5 text-center">
+                        <button 
+                          @click="deleteStudent(st.id)" 
+                          class="bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white px-2.5 py-1 rounded-lg font-bold text-xs transition-all shadow-sm flex items-center justify-center gap-1 mx-auto">
+                          <i class="fa-solid fa-trash-can"></i> ลบ
+                        </button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. SETTINGS: SUBJECTS & TEACHERS -->
+        <div v-if="settingsSubTab === 'subjects'" class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-5">
+          <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+            <h3 class="font-bold text-slate-800 text-sm">จัดการรายวิชาและผู้สอนประจำวิชา</h3>
+            <button @click="openAddSubjectModal" class="bg-blue-600 hover:bg-blue-700 text-white text-xs px-4 py-2 rounded-xl font-bold transition shadow-sm flex items-center gap-1.5">
+              <i class="fa-solid fa-plus"></i> เพิ่มวิชาใหม่
+            </button>
+          </div>
+
+          <div v-if="subjects.length === 0" class="text-center py-8 text-slate-400 text-xs">
+            ยังไม่มีรายวิชาในระบบ กดปุ่ม "เพิ่มวิชาใหม่" ด้านบนเพื่อเริ่มสร้างวิชา
+          </div>
+
+          <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div v-for="(s, idx) in subjects" :key="s.id" class="border border-slate-200 p-4.5 rounded-2xl space-y-3 bg-white hover:border-blue-300 transition shadow-sm relative group">
+              <div class="flex justify-between items-start">
+                <div>
+                  <span class="bg-blue-100 text-blue-700 font-bold px-2.5 py-0.5 rounded-md text-[10px] uppercase tracking-wider">{{ s.code }}</span>
+                  <h4 class="font-bold text-slate-900 text-base mt-1.5">{{ s.name }}</h4>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button @click="openEditSubjectModal(s)" class="text-blue-600 hover:text-blue-800 text-sm p-1 rounded transition" title="แก้ไขวิชา">
+                    <i class="fa-solid fa-pen-to-square"></i>
+                  </button>
+                  <button @click="subjects.splice(idx, 1)" class="text-rose-500 hover:text-rose-700 text-sm p-1 rounded transition" title="ลบวิชา">
+                    <i class="fa-solid fa-trash-can"></i>
+                  </button>
+                </div>
+              </div>
+              
+              <div class="text-xs space-y-1 pt-1 border-t border-slate-100 text-slate-600">
+                <p><strong>ครูผู้สอน:</strong> {{ s.teacher }}</p>
+                <p class="text-slate-500">
+                  <strong>สัดส่วนคะแนน:</strong> กลางภาค {{ s.structure['กลางภาค'].total }} / ปลายภาค {{ s.structure['ปลายภาค'].total }} คะแนน
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. SETTINGS: ASSIGNMENTS CONTROL CENTER -->
+        <div v-if="settingsSubTab === 'assignments'" class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-5">
+          <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+            <div>
+              <h3 class="font-bold text-slate-800 text-sm">ศูนย์จัดการชิ้นงาน/การบ้านทั้งหมด</h3>
+              <p class="text-xs text-slate-500">ดู ค้นหา แก้ไข หรือลบชิ้นงาน แยกตามระดับชั้น ห้องเรียน หรือวิชา</p>
+            </div>
+            <button @click="currentTab='assignment'" class="bg-blue-600 hover:bg-blue-700 text-white text-xs px-3.5 py-2 rounded-xl font-bold shadow-sm transition">
+              <i class="fa-solid fa-plus mr-1"></i> มอบหมายงานใหม่
+            </button>
+          </div>
+
+          <!-- Filter & Search Toolbar -->
+          <div class="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <div class="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
+              <span class="text-slate-500 font-medium">ระดับชั้น:</span>
+              <select v-model="assignmentFilterGrade" class="bg-transparent font-bold text-slate-700 focus:outline-none cursor-pointer">
+                <option value="ALL">ทุกระดับชั้น</option>
+                <option v-for="g in assignmentGradeLevels" :key="g" :value="g">ระดับชั้น {{ g }}</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
+              <span class="text-slate-500 font-medium">ห้องเรียน:</span>
+              <select v-model="assignmentFilterClass" class="bg-transparent font-bold text-slate-700 focus:outline-none cursor-pointer">
+                <option value="ALL">ทุกห้องเรียน</option>
+                <option v-for="c in classrooms" :key="c" :value="c">ห้อง {{ c }}</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
+              <span class="text-slate-500 font-medium">วิชา:</span>
+              <select v-model="assignmentFilterSubject" class="bg-transparent font-bold text-slate-700 focus:outline-none cursor-pointer">
+                <option value="ALL">ทุกวิชา</option>
+                <option v-for="s in subjects" :key="s.id" :value="s.code">{{ s.code }} {{ s.name }}</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-2 flex-1 min-w-[200px] bg-white px-3 py-1.5 rounded-lg border border-slate-200">
+              <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs"></i>
+              <input type="text" v-model="assignmentSearchQuery" placeholder="ค้นหาชื่อชิ้นงาน..." class="bg-transparent text-xs w-full outline-none text-slate-700 placeholder:text-slate-400">
+              <button v-if="assignmentSearchQuery" @click="assignmentSearchQuery = ''" class="text-slate-400 hover:text-slate-600">
+                <i class="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="border border-slate-200 rounded-xl overflow-hidden">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-100 text-slate-700">
+                <tr>
+                  <th class="p-3 pl-4">ชื่อชิ้นงาน</th>
+                  <th class="p-3">หมวดหมู่</th>
+                  <th class="p-3">ช่วงคะแนน</th>
+                  <th class="p-3">วิชา/ห้อง</th>
+                  <th class="p-3">คะแนนเต็ม</th>
+                  <th class="p-3 text-right pr-4">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <tr v-if="filteredAssignmentsList.length === 0">
+                  <td colspan="6" class="text-center py-6 text-slate-400">ไม่พบรายการชิ้นงานที่ตรงกับตัวกรอง/คำค้นหา</td>
+                </tr>
+                <tr v-for="as in filteredAssignmentsList" :key="as.id">
+                  <td class="p-3 pl-4 font-bold text-slate-900">{{ as.title }}</td>
+                  <td class="p-3"><span :class="as.category === 'งาน' ? 'bg-blue-100 text-blue-800' : 'bg-purple-100 text-purple-800'" class="px-2 py-0.5 rounded font-semibold">{{ as.category }}</span></td>
+                  <td class="p-3 font-medium">{{ as.period }}</td>
+                  <td class="p-3 text-slate-600">{{ as.subjectCode }} (ห้อง {{ as.targetClass }})</td>
+                  <td class="p-3 font-bold">{{ as.maxScore }}</td>
+                  <td class="p-3 text-right pr-4">
+                    <button @click="editAssignment(as)" class="text-blue-600 hover:text-blue-800 font-bold mr-3"><i class="fa-solid fa-pen-to-square"></i> แก้ไข</button>
+                    <button @click="deleteAssignmentById(as.id)" class="text-rose-500 hover:text-rose-700 font-bold"><i class="fa-solid fa-trash"></i> ลบ</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </main>
+
+  <!-- ================= MODALS ================= -->
+  
+  <!-- SUBJECT & SCORE STRUCTURE MODAL -->
+  <div v-if="showSubjectModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-3xl w-full p-6 shadow-2xl space-y-6 relative border border-slate-100 my-8">
+      
+      <!-- Modal Header -->
+      <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+        <h3 class="font-bold text-slate-900 text-base">
+          {{ isEditingSubject ? 'แก้ไขรายวิชาและกำหนดสัดส่วนคะแนน' : 'เพิ่มรายวิชาใหม่และกำหนดสัดส่วนคะแนน' }}
+        </h3>
+        <button @click="showSubjectModal = false" class="text-slate-400 hover:text-slate-600 p-1">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+
+      <form @submit.prevent="saveSubject" class="space-y-6 text-xs">
+        
+        <!-- SECTION 1: Subject Basic Info -->
+        <div class="space-y-3">
+          <h4 class="font-bold text-blue-600 flex items-center gap-1.5 text-xs">
+            <i class="fa-solid fa-book"></i> 1. ข้อมูลรายวิชา
+          </h4>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">รหัสวิชา *</label>
+              <input type="text" v-model="subjectForm.code" placeholder="เช่น ว21101" required class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">ชื่อรายวิชา *</label>
+              <input type="text" v-model="subjectForm.name" placeholder="เช่น วิทยาศาสตร์ 1" required class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">ครูผู้สอนประจำวิชา *</label>
+              <input type="text" v-model="subjectForm.teacher" placeholder="เช่น ครูสมชาย ใจดี" required class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+          </div>
+        </div>
+
+        <!-- SECTION 2: Score Structure Rules -->
+        <div class="space-y-3">
+          <div>
+            <h4 class="font-bold text-blue-600 flex items-center gap-1.5 text-xs">
+              <i class="fa-solid fa-sliders"></i> 2. กำหนดสัดส่วนสเกลคะแนนเต็มประจำภาคเรียน
+            </h4>
+            <p class="text-[11px] text-slate-500 mt-0.5">ปรับเปลี่ยนคะแนนเต็มของแต่ละช่องได้ ระบบจะรวมคะแนนให้อัตโนมัติ</p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            
+            <!-- Midterm Box -->
+            <div class="bg-slate-50/70 border border-slate-200 rounded-2xl p-4 space-y-3">
+              <div class="flex justify-between items-center border-b border-slate-200 pb-2">
+                <span class="font-bold text-slate-800">กลางภาค</span>
+                <span class="bg-blue-100 text-blue-700 font-extrabold px-2.5 py-1 rounded-lg text-[11px]">
+                  รวม {{ midtermTotal }} คะแนนเต็ม
+                </span>
+              </div>
+
+              <div class="space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-slate-600 font-medium">คะแนนบันทึกเข้าเรียน:</label>
+                  <input type="number" min="0" v-model.number="subjectForm.structure['กลางภาค'].attendance" class="w-20 text-center font-bold px-2 py-1.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-slate-600 font-medium">คะแนนเก็บงาน (คิดสัดส่วนหารเต็ม):</label>
+                  <input type="number" min="0" v-model.number="subjectForm.structure['กลางภาค'].work" class="w-20 text-center font-bold px-2 py-1.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-slate-600 font-medium">คะแนนทดสอบย่อย (คิดสัดส่วนหารเต็ม):</label>
+                  <input type="number" min="0" v-model.number="subjectForm.structure['กลางภาค'].quiz" class="w-20 text-center font-bold px-2 py-1.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-slate-600 font-medium">คะแนนสอบกลางภาค:</label>
+                  <input type="number" min="0" v-model.number="subjectForm.structure['กลางภาค'].exam" class="w-20 text-center font-bold px-2 py-1.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                </div>
+              </div>
+            </div>
+
+            <!-- Final Box -->
+            <div class="bg-slate-50/70 border border-slate-200 rounded-2xl p-4 space-y-3">
+              <div class="flex justify-between items-center border-b border-slate-200 pb-2">
+                <span class="font-bold text-slate-800">ปลายภาค</span>
+                <span class="bg-blue-100 text-blue-700 font-extrabold px-2.5 py-1 rounded-lg text-[11px]">
+                  รวม {{ finalTotal }} คะแนนเต็ม
+                </span>
+              </div>
+
+              <div class="space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-slate-600 font-medium">คะแนนบันทึกเข้าเรียน:</label>
+                  <input type="number" min="0" v-model.number="subjectForm.structure['ปลายภาค'].attendance" class="w-20 text-center font-bold px-2 py-1.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-slate-600 font-medium">คะแนนเก็บงาน (คิดสัดส่วนหารเต็ม):</label>
+                  <input type="number" min="0" v-model.number="subjectForm.structure['ปลายภาค'].work" class="w-20 text-center font-bold px-2 py-1.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-slate-600 font-medium">คะแนนทดสอบย่อย (คิดสัดส่วนหารเต็ม):</label>
+                  <input type="number" min="0" v-model.number="subjectForm.structure['ปลายภาค'].quiz" class="w-20 text-center font-bold px-2 py-1.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-slate-600 font-medium">คะแนนสอบปลายภาค:</label>
+                  <input type="number" min="0" v-model.number="subjectForm.structure['ปลายภาค'].exam" class="w-20 text-center font-bold px-2 py-1.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- Modal Actions -->
+        <div class="flex justify-end gap-3 pt-4 border-t border-slate-100">
+          <button type="button" @click="showSubjectModal = false" class="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-100 transition">
+            ยกเลิก
+          </button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-md shadow-blue-500/20 transition flex items-center gap-1.5">
+            <i class="fa-solid fa-floppy-disk"></i> บันทึกตั้งค่าวิชา
+          </button>
+        </div>
+
+      </form>
+    </div>
+  </div>
+
+  <!-- Student Profile Modal -->
+  <div v-if="selectedStudent" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 relative">
+      <button @click="selectedStudent = null" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+      <div class="flex items-center gap-3 border-b border-slate-100 pb-4">
+        <div class="w-12 h-12 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-lg">
+          {{ selectedStudent.no }}
+        </div>
+        <div>
+          <h3 class="font-bold text-slate-900 text-base">{{ getFullName(selectedStudent) }}</h3>
+          <p class="text-xs text-slate-500">รหัส: {{ selectedStudent.code }} | ห้อง {{ selectedStudent.class }}</p>
+        </div>
+      </div>
+      <div class="space-y-2 text-xs">
+        <div v-if="getBonusScore(selectedStudent, filters.subjectId) > 0" class="flex justify-between py-1 border-b border-slate-100">
+          <span class="text-slate-500"><i class="fa-solid fa-star text-amber-500 mr-1"></i>คะแนนพิเศษ:</span>
+          <strong class="text-amber-600">+{{ getBonusScore(selectedStudent, filters.subjectId) }} คะแนน</strong>
+        </div>
+        <div class="flex justify-between py-1 border-b border-slate-100">
+          <span class="text-slate-500">คะแนนรวมสุทธิ:</span>
+          <strong class="text-slate-800">{{ calculateGrandTotal(selectedStudent).toFixed(1) }} / {{ currentSubjectTotalScore }} คะแนน</strong>
+        </div>
+        <div class="flex justify-between py-1 border-b border-slate-100">
+          <span class="text-slate-500">อัตราเวลาเรียน:</span>
+          <strong :class="calculateAttendancePercentage(selectedStudent) >= 80 ? 'text-emerald-600' : 'text-rose-600'">
+            {{ calculateAttendancePercentage(selectedStudent) }}%
+          </strong>
+        </div>
+        <div class="flex justify-between py-1 border-b border-slate-100">
+          <span class="text-slate-500">งานที่ยังค้างส่ง:</span>
+          <strong class="text-rose-600">{{ selectedStudent.missingTasks }} ชิ้น</strong>
+        </div>
+      </div>
+      <div class="pt-2">
+        <button @click="selectedStudent = null" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 rounded-xl text-xs">ปิดหน้าต่าง</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pending Work Detail Modal (ดูรายละเอียดงานค้างส่งรายบุคคล) -->
+  <div v-if="showPendingDetailModal && pendingDetailStudent" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 relative my-8">
+      <button @click="closePendingDetail" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+
+      <div class="flex items-center gap-3 border-b border-slate-100 pb-4">
+        <div class="w-12 h-12 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-lg">
+          {{ pendingDetailStudent.no }}
+        </div>
+        <div>
+          <h3 class="font-bold text-slate-900 text-base">{{ getFullName(pendingDetailStudent) }}</h3>
+          <p class="text-xs text-slate-500">รหัส: {{ pendingDetailStudent.code }} | ห้อง {{ pendingDetailStudent.class }} | วิชา {{ currentSubject.code }} {{ currentSubject.name }}</p>
+        </div>
+      </div>
+
+      <!-- Summary row -->
+      <div class="grid grid-cols-3 gap-2 text-center text-xs">
+        <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+          <p class="text-slate-500">งานทั้งหมด</p>
+          <p class="text-lg font-black text-slate-800">{{ pendingDetailStatus.total }}</p>
+        </div>
+        <div class="bg-emerald-50 rounded-xl p-3 border border-emerald-100">
+          <p class="text-emerald-700">ส่งแล้ว</p>
+          <p class="text-lg font-black text-emerald-600">{{ pendingDetailStatus.submitted }}</p>
+        </div>
+        <div class="bg-rose-50 rounded-xl p-3 border border-rose-100">
+          <p class="text-rose-700">ค้างส่ง</p>
+          <p class="text-lg font-black text-rose-600">{{ pendingDetailStatus.missingCount }}</p>
+        </div>
+      </div>
+
+      <!-- Per-assignment list -->
+      <div class="space-y-2 max-h-72 overflow-y-auto custom-scrollbar pr-1">
+        <div v-if="pendingDetailAssignments.length === 0" class="text-center py-6 text-slate-400 text-xs">ยังไม่มีงาน/สอบย่อยที่มอบหมายในวิชานี้</div>
+        <div v-for="a in pendingDetailAssignments" :key="a.id" class="flex items-center justify-between gap-2 p-2.5 rounded-xl border" :class="a.isMissing ? 'bg-rose-50 border-rose-100' : 'bg-emerald-50 border-emerald-100'">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-6 h-6 rounded-full flex items-center justify-center text-white text-[10px] flex-shrink-0" :class="a.isMissing ? 'bg-rose-500' : 'bg-emerald-500'">
+              <i :class="a.isMissing ? 'fa-solid fa-xmark' : 'fa-solid fa-check'"></i>
+            </span>
+            <div class="min-w-0">
+              <p class="text-xs font-bold text-slate-800 truncate">{{ a.title }}</p>
+              <p class="text-[10px] text-slate-500">{{ a.category }} | ช่วง{{ a.period }} | เต็ม {{ a.maxScore }}</p>
+            </div>
+          </div>
+          <span class="text-xs font-bold flex-shrink-0" :class="a.isMissing ? 'text-rose-600' : 'text-emerald-600'">
+            {{ a.isMissing ? 'ค้างส่ง' : (a.scoreValue + ' / ' + a.maxScore) }}
+          </span>
+        </div>
+      </div>
+
+      <div class="pt-2">
+        <button @click="closePendingDetail" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 rounded-xl text-xs">ปิดหน้าต่าง</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Active Teacher Profile Modal -->
+  <div v-if="showTeacherModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-5 relative border border-slate-100">
+      <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+        <h3 class="font-bold text-slate-900 text-base">
+          <i class="fa-solid fa-user-pen text-blue-600 mr-1"></i> แก้ไขข้อมูลครูผู้ใช้งาน (Active Teacher)
+        </h3>
+        <button @click="showTeacherModal = false" class="text-slate-400 hover:text-slate-600 p-1">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+
+      <div class="flex flex-col items-center gap-3">
+        <div class="w-20 h-20 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold text-2xl border-4 border-blue-100 shadow-sm overflow-hidden">
+          <img v-if="teacherForm.avatarPreview" :src="teacherForm.avatarPreview" class="w-full h-full object-cover">
+          <span v-else>ครู</span>
+        </div>
+        <div class="flex gap-2 text-xs">
+          <label class="bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold px-3 py-1.5 rounded-lg cursor-pointer border border-blue-200 transition">
+            <i class="fa-solid fa-image mr-1"></i> เลือกรูปอวตาร
+            <input type="file" accept="image/*" @change="handleTeacherAvatarUpload" class="hidden">
+          </label>
+          <button v-if="teacherForm.avatarPreview" @click="teacherForm.avatarPreview = null" type="button" class="bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold px-3 py-1.5 rounded-lg border border-rose-200 transition">
+            <i class="fa-solid fa-trash mr-1"></i> ลบรูป
+          </button>
+        </div>
+      </div>
+
+      <div class="space-y-1.5 text-xs">
+        <label class="block font-semibold text-slate-700">ชื่อ Active Teacher *</label>
+        <input type="text" v-model="teacherForm.name" placeholder="เช่น ครูพนิตสุภา จินดาศรี" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500">
+      </div>
+
+      <div class="flex justify-end gap-3 pt-2 border-t border-slate-100">
+        <button @click="showTeacherModal = false" class="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-100 transition text-xs">
+          ยกเลิก
+        </button>
+        <button @click="saveTeacherProfile" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-md shadow-blue-500/20 transition flex items-center gap-1.5 text-xs">
+          <i class="fa-solid fa-floppy-disk"></i> บันทึก
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bonus / Special Score Modal (เพิ่มคะแนนพิเศษ) -->
+  <div v-if="showBonusScoreModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 relative border border-slate-100 my-8">
+      <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+        <h3 class="font-bold text-slate-900 text-base">
+          <i class="fa-solid fa-star text-amber-500 mr-1"></i> เพิ่มคะแนนพิเศษ (คะแนนช่วยนักเรียน)
+        </h3>
+        <button @click="closeBonusScoreModal" class="text-slate-400 hover:text-slate-600 p-1">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+
+      <!-- Step 1: Search student -->
+      <div class="space-y-1.5 text-xs">
+        <label class="block font-semibold text-slate-700">ค้นหานักเรียน *</label>
+        <div class="relative">
+          <div class="flex items-center gap-2 bg-slate-100 px-3 py-2.5 rounded-xl border border-slate-200 focus-within:ring-2 focus-within:ring-amber-500">
+            <i class="fa-solid fa-magnifying-glass text-slate-400"></i>
+            <input type="text" v-model="bonusScoreForm.search" @input="bonusScoreForm.studentId = null" placeholder="พิมพ์ชื่อ นามสกุล หรือรหัสนักเรียน..." class="bg-transparent w-full outline-none text-slate-700 placeholder:text-slate-400">
+            <button v-if="bonusScoreForm.search" @click="clearBonusStudentSelection" class="text-slate-400 hover:text-slate-600">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+
+          <!-- Search results dropdown -->
+          <div v-if="bonusScoreForm.search && !bonusScoreForm.studentId" class="absolute z-10 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-lg max-h-48 overflow-y-auto custom-scrollbar">
+            <div v-if="bonusScoreSearchResults.length === 0" class="px-4 py-3 text-slate-400 text-center">ไม่พบนักเรียนที่ค้นหา</div>
+            <button v-for="st in bonusScoreSearchResults" :key="st.id" @click="selectBonusStudent(st)" class="w-full text-left px-4 py-2.5 hover:bg-amber-50 flex items-center gap-2.5 transition border-b border-slate-50 last:border-0">
+              <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 font-bold flex items-center justify-center text-[10px] flex-shrink-0">{{ st.no }}</span>
+              <span class="flex-1">
+                <span class="block font-semibold text-slate-800">{{ getFullName(st) }}</span>
+                <span class="block text-[10px] text-slate-400">รหัส {{ st.code }} · ห้อง {{ st.class }}</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Selected student chip -->
+        <div v-if="bonusScoreSelectedStudent" class="flex items-center gap-2.5 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-1">
+          <span class="w-7 h-7 rounded-full bg-amber-500 text-white font-bold flex items-center justify-center text-[11px] flex-shrink-0">{{ bonusScoreSelectedStudent.no }}</span>
+          <span class="flex-1">
+            <span class="block font-semibold text-slate-800">{{ getFullName(bonusScoreSelectedStudent) }}</span>
+            <span class="block text-[10px] text-slate-500">รหัส {{ bonusScoreSelectedStudent.code }} · ห้อง {{ bonusScoreSelectedStudent.class }}</span>
+          </span>
+          <button @click="clearBonusStudentSelection" class="text-amber-600 hover:text-amber-800 text-[10px] font-bold">เปลี่ยน</button>
+        </div>
+      </div>
+
+      <!-- Step 2: Select subject -->
+      <div class="space-y-1.5 text-xs">
+        <label class="block font-semibold text-slate-700">เลือกวิชา *</label>
+        <select v-model="bonusScoreForm.subjectId" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+          <option value="" disabled>-- เลือกวิชา --</option>
+          <option v-for="s in subjects" :key="s.id" :value="s.id">{{ s.code }} {{ s.name }}</option>
+        </select>
+        <p v-if="bonusScoreSelectedStudent && bonusScoreForm.subjectId" class="text-[10px] text-slate-400">
+          <i class="fa-solid fa-circle-info mr-0.5"></i> ปัจจุบันมีคะแนนพิเศษสะสมในวิชานี้ {{ getBonusScore(bonusScoreSelectedStudent, bonusScoreForm.subjectId) }} คะแนน
+        </p>
+      </div>
+
+      <!-- Step 3: Points + reason -->
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <div class="space-y-1.5">
+          <label class="block font-semibold text-slate-700">คะแนนพิเศษที่จะเพิ่ม *</label>
+          <input type="number" v-model.number="bonusScoreForm.points" placeholder="เช่น 2" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+        </div>
+        <div class="space-y-1.5">
+          <label class="block font-semibold text-slate-700">เหตุผล (ถ้ามี)</label>
+          <input type="text" v-model="bonusScoreForm.reason" placeholder="เช่น ตอบคำถามในชั้นเรียน" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+        </div>
+      </div>
+
+      <p class="text-[10px] text-slate-400 bg-slate-50 border border-slate-100 rounded-xl px-3 py-2">
+        <i class="fa-solid fa-circle-info mr-0.5 text-amber-500"></i>
+        คะแนนพิเศษจะถูกเพิ่มเสริมจาก "คะแนนรวมสุทธิ" ของวิชาที่เลือก (กลางภาค {{ currentSubjectStructure['กลางภาค'].total }} + ปลายภาค {{ currentSubjectStructure['ปลายภาค'].total }} คะแนน) เพื่อช่วยเหลือนักเรียน
+      </p>
+
+      <div class="flex justify-end gap-3 pt-2 border-t border-slate-100">
+        <button @click="closeBonusScoreModal" class="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-100 transition text-xs">
+          ปิดหน้าต่าง
+        </button>
+        <button @click="saveBonusScore" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold shadow-md shadow-amber-500/20 transition flex items-center gap-1.5 text-xs">
+          <i class="fa-solid fa-floppy-disk"></i> บันทึกคะแนนพิเศษ
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Image Modal View -->
+  <div v-if="previewImageUrl" class="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-50 flex items-center justify-center p-4" @click="previewImageUrl = null">
+    <div class="max-w-3xl w-full bg-white p-3 rounded-2xl shadow-2xl space-y-3 relative" @click.stop>
+      <button @click="previewImageUrl = null" class="absolute -top-3 -right-3 bg-rose-500 text-white w-8 h-8 rounded-full font-bold shadow-lg flex items-center justify-center">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+      <img :src="previewImageUrl" class="w-full max-h-[80vh] object-contain rounded-xl">
+    </div>
+  </div>
+
+</div>
+
+<!-- Vue.js Logic Script -->
+<script>
+  const { createApp } = Vue;
+
+  createApp({
+    data() {
+      return {
+        currentTab: 'dashboard',
+        scorePeriod: 'กลางภาค',
+        assignmentSubTab: 'normal',
+        settingsSubTab: 'classrooms',
+        searchQuery: '',
+        selectedStudent: null,
+        showSubjectModal: false,
+        isEditingSubject: false,
+        editingSubjectId: null,
+        activeTeacher: 'ครูพนิตสุภา จินดาศรี',
+        activeTeacherAvatar: null,
+        showTeacherModal: false,
+        teacherForm: { name: '', avatarPreview: null },
+        previewImageUrl: null,
+        selectedDate: new Date().toISOString().substring(0, 10),
+        attachmentType: 'file',
+
+        // ตัวกรอง/ค้นหา สำหรับศูนย์จัดการชิ้นงาน/การบ้านทั้งหมด
+        assignmentSearchQuery: '',
+        assignmentFilterGrade: 'ALL',
+        assignmentFilterClass: 'ALL',
+        assignmentFilterSubject: 'ALL',
+
+        // สถานะแท็บย่อยของหน้าสรุปรายงาน & ตัดเกรด
+        reportSubTab: 'overview',
+        reportAttendanceClass: 'ALL',
+        reportAttendanceStudentId: '',
+        reportGradeLevel: 'ALL',
+        reportGradeClass: 'ALL',
+        reportGradeSearchQuery: '',
+
+        // สถานะแท็บย่อย "ผลงานค้าง & สอบย่อย" ในหน้าสรุปรายงาน
+        reportPendingLevel: 'ALL',
+        reportPendingClass: 'ALL',
+        reportPendingSearchQuery: '',
+        showPendingDetailModal: false,
+        pendingDetailStudentId: null,
+
+        filters: {
+          term: '1/2569',
+          subjectId: 'S01',
+          classId: 'ALL'
+        },
+
+        navItems: [
+          { id: 'dashboard', label: 'แดชบอร์ด (Dashboard)', icon: 'fa-solid fa-chart-line' },
+          { id: 'score', label: 'บันทึกคะแนน & เช็กชื่อ', icon: 'fa-solid fa-table-cells' },
+          { id: 'assignment', label: 'มอบหมายงาน & คำศัพท์', icon: 'fa-solid fa-file-circle-plus' },
+          { id: 'attendance', label: 'เช็กเวลาเรียน', icon: 'fa-solid fa-clipboard-user' },
+          { id: 'report', label: 'สรุปรายงาน & ตัดเกรด', icon: 'fa-solid fa-chart-pie' },
+          { id: 'settings', label: 'Settings (ระบบหลังบ้าน)', icon: 'fa-solid fa-sliders' }
+        ],
+
+        classrooms: ['1/1', '1/2'],
+        settingsTargetClass: '1/1',
+        newClassName: '',
+
+        subjects: [
+          { 
+            id: 'S01', 
+            code: 'ว21101', 
+            name: 'วิทยาศาสตร์ 1', 
+            teacher: 'ครูสมชาย ใจดี',
+            structure: {
+              'กลางภาค': { attendance: 5, work: 15, quiz: 10, exam: 20 },
+              'ปลายภาค': { attendance: 5, work: 15, quiz: 10, exam: 20 }
+            }
+          }
+        ],
+
+        subjectForm: {
+          code: '',
+          name: '',
+          teacher: '',
+          structure: {
+            'กลางภาค': { attendance: 5, work: 15, quiz: 10, exam: 20 },
+            'ปลายภาค': { attendance: 5, work: 15, quiz: 10, exam: 20 }
+          }
+        },
+
+        vocabLessons: [
+          { id: 'lesson_1', skillType: 'อ่าน', title: 'บทที่ 1: การอ่านคำพื้นฐาน 10 คำ', maxScore: 10, fileUrl: '' }
+        ],
+        activeLessonId: 'lesson_1',
+        vocabLessonForm: {
+          skillType: 'ฟัง',
+          title: '',
+          maxScore: 10,
+          filePreview: null
+        },
+        editingVocabLessonId: null,
+
+        assignmentsList: [
+          { id: 'work_1', title: 'ใบงานที่ 1 การเขียนบรรยาย', category: 'งาน', period: 'กลางภาค', maxScore: 10, subjectCode: 'ว21101', targetClass: '1/1', dueDate: '', attachment: '' },
+          { id: 'quiz_1', title: 'ทดสอบย่อยเรื่อง คำนาม', category: 'สอบย่อย', period: 'กลางภาค', maxScore: 20, subjectCode: 'ว21101', targetClass: '1/1', dueDate: '', attachment: '' }
+        ],
+
+        students: [
+          {
+            id: 1,
+            no: 1,
+            code: '66001',
+            prefix: 'นาย',
+            firstName: 'สมศักดิ์',
+            lastName: 'รักดี',
+            class: '1/1',
+            todayStatus: 'present',
+            attendance: { present: 18, late: 1, absent: 1, skip: 0, activity: 0 },
+            scores: { 'work_1': 8, 'quiz_1': 16 },
+            examScores: { 'กลางภาค': 15, 'ปลายภาค': 16 },
+            vocabScores: { 'lesson_1': 9 },
+            bonusScores: {},
+            bonusLogs: [],
+            missingTasks: 0
+          },
+          {
+            id: 2,
+            no: 2,
+            code: '66002',
+            prefix: 'นางสาว',
+            firstName: 'ใจดี',
+            lastName: 'เรียนเก่ง',
+            class: '1/1',
+            todayStatus: 'present',
+            attendance: { present: 20, late: 0, absent: 0, skip: 0, activity: 0 },
+            scores: { 'work_1': 10, 'quiz_1': 19 },
+            examScores: { 'กลางภาค': 18, 'ปลายภาค': 19 },
+            vocabScores: { 'lesson_1': 10 },
+            bonusScores: {},
+            bonusLogs: [],
+            missingTasks: 0
+          }
+        ],
+
+        attendanceLogs: [
+          { date: new Date().toISOString().substring(0, 10), present: 2, late: 0, absent: 0, skip: 0, activity: 0 }
+        ],
+
+        newAssignment: { title: '', category: 'งาน', period: 'กลางภาค', maxScore: 10, subjectCode: 'ว21101', targetClass: '1/1', dueDate: '', attachment: '' },
+        editingAssignmentId: null,
+        newStudentForm: { no: 1, code: '', prefix: 'นาย', firstName: '', lastName: '' },
+
+        scoreSearchQuery: '',
+        showExportMenu: false,
+
+        // เพิ่มคะแนนทั้งห้อง (Bulk Add Score)
+        showBulkScorePanel: false,
+        bulkScoreForm: {
+          subjectId: '',
+          targetClass: '',
+          assignmentId: '',
+          scoreValue: null,
+          excludedStudentIds: []
+        },
+
+        // เพิ่มคะแนนพิเศษ (Bonus Score)
+        showBonusScoreModal: false,
+        bonusScoreForm: {
+          search: '',
+          studentId: null,
+          subjectId: '',
+          points: null,
+          reason: ''
+        }
+      }
+    },
+    computed: {
+      currentSubject() {
+        return this.subjects.find(s => s.id === this.filters.subjectId) || this.subjects[0] || {
+          code: 'ว21101', name: 'วิทยาศาสตร์ 1', teacher: 'ครูผู้สอน',
+          structure: {
+            'กลางภาค': { attendance: 5, work: 15, quiz: 10, exam: 20 },
+            'ปลายภาค': { attendance: 5, work: 15, quiz: 10, exam: 20 }
+          }
+        };
+      },
+      currentSubjectStructure() {
+        const raw = this.currentSubject.structure || {
+          'กลางภาค': { attendance: 5, work: 15, quiz: 10, exam: 20 },
+          'ปลายภาค': { attendance: 5, work: 15, quiz: 10, exam: 20 }
+        };
+        // เติมค่า total ให้ทุกช่วง (กลางภาค/ปลายภาค) โดยคำนวณจาก เข้าเรียน+งาน+สอบย่อย+สอบใหญ่
+        // ป้องกันปัญหาแสดงผลเป็นวงเล็บว่าง () ในหน้าต่างๆ ที่อ้างอิง .total
+        const withTotal = {};
+        ['กลางภาค', 'ปลายภาค'].forEach(period => {
+          const p = raw[period] || { attendance: 0, work: 0, quiz: 0, exam: 0 };
+          withTotal[period] = {
+            ...p,
+            total: (p.attendance || 0) + (p.work || 0) + (p.quiz || 0) + (p.exam || 0)
+          };
+        });
+        return withTotal;
+      },
+      currentSubjectTotalScore() {
+        const m = this.currentSubjectStructure['กลางภาค'];
+        const f = this.currentSubjectStructure['ปลายภาค'];
+        return (m.attendance + m.work + m.quiz + m.exam) + (f.attendance + f.work + f.quiz + f.exam);
+      },
+      midtermTotal() {
+        const m = this.subjectForm.structure['กลางภาค'];
+        return (m.attendance || 0) + (m.work || 0) + (m.quiz || 0) + (m.exam || 0);
+      },
+      finalTotal() {
+        const f = this.subjectForm.structure['ปลายภาค'];
+        return (f.attendance || 0) + (f.work || 0) + (f.quiz || 0) + (f.exam || 0);
+      },
+      filteredStudents() {
+        return this.students.filter(st => {
+          if (this.filters.classId !== 'ALL' && st.class !== this.filters.classId) return false;
+          return true;
+        });
+      },
+      bonusScoreSearchResults() {
+        const q = (this.bonusScoreForm.search || '').trim().toLowerCase();
+        if (!q) return [];
+        return this.students.filter(st => {
+          const name = this.getFullName(st).toLowerCase();
+          const code = (st.code || '').toLowerCase();
+          return name.includes(q) || code.includes(q);
+        }).slice(0, 8);
+      },
+      bonusScoreSelectedStudent() {
+        return this.students.find(st => st.id === this.bonusScoreForm.studentId) || null;
+      },
+      bonusScoreSelectedSubjectName() {
+        const s = this.subjects.find(sub => sub.id === this.bonusScoreForm.subjectId);
+        return s ? `${s.code} ${s.name}` : '';
+      },
+      scoreTableStudents() {
+        const q = (this.scoreSearchQuery || '').trim().toLowerCase();
+        if (!q) return this.filteredStudents;
+        return this.filteredStudents.filter(st => {
+          const name = this.getFullName(st).toLowerCase();
+          const code = (st.code || '').toLowerCase();
+          return name.includes(q) || code.includes(q);
+        });
+      },
+      currentRoomStudents() {
+        return this.students.filter(st => st.class === this.settingsTargetClass);
+      },
+      currentActiveLesson() {
+        return this.vocabLessons.find(ls => ls.id === this.activeLessonId) || null;
+      },
+      // COMPUTED สถิติเรียลไทม์สำหรับแดชบอร์ด
+      dashboardMetrics() {
+        const list = this.filteredStudents;
+        const totalStudents = list.length;
+        if (totalStudents === 0) {
+          return {
+            totalStudents: 0,
+            avgScore: 0,
+            avgPct: 0,
+            avgAttendance: 0,
+            atRiskCount: 0,
+            gradeCounts: { '4': 0, '3.5': 0, '3': 0, '2.5': 0, '2': 0, '1.5': 0, '1': 0, '0': 0 }
+          };
+        }
+
+        let sumScore = 0;
+        let sumAtt = 0;
+        let atRiskCount = 0;
+        const gradeCounts = { '4': 0, '3.5': 0, '3': 0, '2.5': 0, '2': 0, '1.5': 0, '1': 0, '0': 0 };
+
+        list.forEach(st => {
+          const grand = this.calculateGrandTotal(st);
+          const attPct = this.calculateAttendancePercentage(st);
+          const grade = this.calculateGrade(st);
+
+          sumScore += grand;
+          sumAtt += attPct;
+
+          if (gradeCounts[grade] !== undefined) {
+            gradeCounts[grade]++;
+          }
+
+          if (st.missingTasks >= 3 || attPct < 80) {
+            atRiskCount++;
+          }
+        });
+
+        const avgScore = sumScore / totalStudents;
+        const maxScore = this.currentSubjectTotalScore || 100;
+        const avgPct = (avgScore / maxScore) * 100;
+        const avgAttendance = sumAtt / totalStudents;
+
+        return {
+          totalStudents,
+          avgScore,
+          avgPct,
+          avgAttendance,
+          atRiskCount,
+          gradeCounts
+        };
+      },
+      atRiskStudentsList() {
+        return this.filteredStudents.filter(st => {
+          const attPct = this.calculateAttendancePercentage(st);
+          return st.missingTasks >= 3 || attPct < 80;
+        });
+      },
+      // ระดับชั้นทั้งหมด (ตัดจากชื่อห้องเรียนก่อนเครื่องหมาย "/" เช่น "1/1" -> "1")
+      assignmentGradeLevels() {
+        const grades = this.classrooms.map(c => String(c).split('/')[0]);
+        return [...new Set(grades)];
+      },
+      // รายการชิ้นงานที่ผ่านการกรองตามระดับชั้น/ห้องเรียน/วิชา/คำค้นหา สำหรับศูนย์จัดการชิ้นงาน
+      filteredAssignmentsList() {
+        const q = (this.assignmentSearchQuery || '').trim().toLowerCase();
+        return this.assignmentsList.filter(as => {
+          if (this.assignmentFilterGrade !== 'ALL' && String(as.targetClass).split('/')[0] !== this.assignmentFilterGrade) return false;
+          if (this.assignmentFilterClass !== 'ALL' && as.targetClass !== this.assignmentFilterClass) return false;
+          if (this.assignmentFilterSubject !== 'ALL' && as.subjectCode !== this.assignmentFilterSubject) return false;
+          if (q && !as.title.toLowerCase().includes(q)) return false;
+          return true;
+        });
+      },
+      // ===== รายงานผลการเช็กชื่อเข้าเรียน (Report > Attendance) =====
+      reportAttendanceScopeStudents() {
+        return this.students.filter(st => this.reportAttendanceClass === 'ALL' || st.class === this.reportAttendanceClass);
+      },
+      reportAttendanceSelectedStudent() {
+        if (this.reportAttendanceStudentId === '' || this.reportAttendanceStudentId === null) return null;
+        return this.students.find(st => st.id === this.reportAttendanceStudentId) || null;
+      },
+      reportAttendanceTargetData() {
+        if (this.reportAttendanceSelectedStudent) {
+          const a = this.reportAttendanceSelectedStudent.attendance;
+          return { present: a.present, late: a.late, absent: a.absent, skip: a.skip, activity: a.activity };
+        }
+        const sum = { present: 0, late: 0, absent: 0, skip: 0, activity: 0 };
+        this.reportAttendanceScopeStudents.forEach(st => {
+          sum.present += st.attendance.present;
+          sum.late += st.attendance.late;
+          sum.absent += st.attendance.absent;
+          sum.skip += st.attendance.skip;
+          sum.activity += st.attendance.activity;
+        });
+        return sum;
+      },
+      reportAttendanceTotal() {
+        const d = this.reportAttendanceTargetData;
+        return d.present + d.late + d.absent + d.skip + d.activity;
+      },
+      // ===== รายงานผลการเรียน & ตัดเกรดอัตโนมัติ (Report > Grades) =====
+      reportGradeClassesForLevel() {
+        if (this.reportGradeLevel === 'ALL') return this.classrooms;
+        return this.classrooms.filter(c => String(c).split('/')[0] === this.reportGradeLevel);
+      },
+      reportGradeStudents() {
+        const q = (this.reportGradeSearchQuery || '').trim().toLowerCase();
+        return this.students.filter(st => {
+          if (this.reportGradeLevel !== 'ALL' && String(st.class).split('/')[0] !== this.reportGradeLevel) return false;
+          if (this.reportGradeClass !== 'ALL' && st.class !== this.reportGradeClass) return false;
+          if (q) {
+            const name = this.getFullName(st).toLowerCase();
+            const code = (st.code || '').toLowerCase();
+            if (!name.includes(q) && !code.includes(q)) return false;
+          }
+          return true;
+        });
+      },
+      // ===== สรุปรายงานผลงานค้าง & สอบย่อย (Report > Pending) =====
+      reportPendingClassesForLevel() {
+        if (this.reportPendingLevel === 'ALL') return this.classrooms;
+        return this.classrooms.filter(c => String(c).split('/')[0] === this.reportPendingLevel);
+      },
+      reportPendingStudents() {
+        const q = (this.reportPendingSearchQuery || '').trim().toLowerCase();
+        return this.students.filter(st => {
+          if (this.reportPendingLevel !== 'ALL' && String(st.class).split('/')[0] !== this.reportPendingLevel) return false;
+          if (this.reportPendingClass !== 'ALL' && st.class !== this.reportPendingClass) return false;
+          if (q) {
+            const name = this.getFullName(st).toLowerCase();
+            const code = (st.code || '').toLowerCase();
+            if (!name.includes(q) && !code.includes(q)) return false;
+          }
+          return true;
+        });
+      },
+      // รายการงาน/สอบย่อยทั้งหมดของวิชาปัจจุบัน ที่อยู่ในขอบเขตห้องเรียนที่เลือก
+      reportPendingAssignmentsInScope() {
+        const classesInScope = this.reportPendingClass !== 'ALL' ? [this.reportPendingClass] : this.reportPendingClassesForLevel;
+        return this.assignmentsList.filter(a =>
+          a.subjectCode === this.currentSubject.code &&
+          (a.targetClass === 'ALL' || classesInScope.includes(a.targetClass))
+        );
+      },
+      reportPendingSummary() {
+        let completeCount = 0;
+        let pendingCount = 0;
+        let sumPct = 0;
+        this.reportPendingStudents.forEach(st => {
+          const s = this.getStudentTaskStatus(st);
+          sumPct += s.pct;
+          if (s.total > 0 && s.missingCount === 0) completeCount++;
+          if (s.missingCount > 0) pendingCount++;
+        });
+        const avgPct = this.reportPendingStudents.length > 0 ? Math.round(sumPct / this.reportPendingStudents.length) : 0;
+        return { completeCount, pendingCount, avgPct };
+      },
+      pendingDetailStudent() {
+        if (!this.pendingDetailStudentId) return null;
+        return this.students.find(st => st.id === this.pendingDetailStudentId) || null;
+      },
+      pendingDetailStatus() {
+        if (!this.pendingDetailStudent) return { total: 0, submitted: 0, missingCount: 0, pct: 100 };
+        return this.getStudentTaskStatus(this.pendingDetailStudent);
+      },
+      // รายการงานทีละชิ้นของนักเรียนที่เลือกดู พร้อมสถานะส่งแล้ว/ค้างส่ง
+      pendingDetailAssignments() {
+        if (!this.pendingDetailStudent) return [];
+        const st = this.pendingDetailStudent;
+        const relevant = this.assignmentsList.filter(a =>
+          a.subjectCode === this.currentSubject.code &&
+          (a.targetClass === st.class || a.targetClass === 'ALL')
+        );
+        return relevant.map(a => {
+          const v = st.scores[a.id];
+          const isMissing = v === undefined || v === null || v === '';
+          return { ...a, isMissing, scoreValue: isMissing ? null : v };
+        });
+      },
+      // ===== เพิ่มคะแนนทั้งห้อง (Bulk Add Score) =====
+      bulkScoreSubject() {
+        return this.subjects.find(s => s.id === this.bulkScoreForm.subjectId) || null;
+      },
+      bulkScoreAssignments() {
+        if (!this.bulkScoreSubject || !this.bulkScoreForm.targetClass) return [];
+        return this.assignmentsList.filter(a =>
+          a.subjectCode === this.bulkScoreSubject.code && a.targetClass === this.bulkScoreForm.targetClass
+        );
+      },
+      bulkScoreSelectedAssignment() {
+        return this.bulkScoreAssignments.find(a => a.id === this.bulkScoreForm.assignmentId) || null;
+      },
+      bulkScoreStudents() {
+        if (!this.bulkScoreForm.targetClass) return [];
+        return this.students.filter(st => st.class === this.bulkScoreForm.targetClass);
+      }
+    },
+    methods: {
+      // สร้าง CSS conic-gradient สำหรับแผนภูมิวงกลมแสดงสัดส่วนสถิติการเข้าเรียน
+      buildPieGradient(counts) {
+        const total = (counts.present || 0) + (counts.late || 0) + (counts.absent || 0) + (counts.skip || 0) + (counts.activity || 0);
+        if (!total) return 'conic-gradient(#e2e8f0 0% 100%)';
+        const segments = [
+          { key: 'present', color: '#10b981' },
+          { key: 'late', color: '#f59e0b' },
+          { key: 'absent', color: '#f43f5e' },
+          { key: 'skip', color: '#a855f7' },
+          { key: 'activity', color: '#3b82f6' }
+        ];
+        let cursor = 0;
+        const parts = [];
+        segments.forEach(seg => {
+          const val = counts[seg.key] || 0;
+          if (val <= 0) return;
+          const pct = (val / total) * 100;
+          parts.push(`${seg.color} ${cursor}% ${cursor + pct}%`);
+          cursor += pct;
+        });
+        if (parts.length === 0) return 'conic-gradient(#e2e8f0 0% 100%)';
+        return `conic-gradient(${parts.join(', ')})`;
+      },
+      getFullName(st) {
+        if (!st) return '';
+        const prefix = st.prefix || '';
+        const firstName = st.firstName || '';
+        const lastName = st.lastName || '';
+        return `${prefix}${firstName} ${lastName}`.trim();
+      },
+      filteredAssignments(cat) {
+        return this.assignmentsList.filter(a => a.category === cat && a.period === this.scorePeriod);
+      },
+      calculateAttendancePercentage(student) {
+        if (!student || !student.attendance) return 100;
+        const total = student.attendance.present + student.attendance.late + student.attendance.absent + student.attendance.skip + student.attendance.activity;
+        if (total === 0) return 100;
+        const attended = student.attendance.present + student.attendance.late + student.attendance.activity;
+        return Math.round((attended / total) * 100);
+      },
+      calculateAttendanceScore(student) {
+        const maxAtt = this.currentSubjectStructure[this.scorePeriod].attendance || 5;
+        const pct = this.calculateAttendancePercentage(student);
+        return (pct / 100) * maxAtt;
+      },
+      calculateTotalWorkScore(student) {
+        const maxWork = this.currentSubjectStructure[this.scorePeriod].work || 15;
+        const works = this.filteredAssignments('งาน');
+        if (works.length === 0) return 0;
+        let sumEarned = 0;
+        let sumMax = 0;
+        works.forEach(w => {
+          sumEarned += (student.scores[w.id] || 0);
+          sumMax += w.maxScore;
+        });
+        if (sumMax === 0) return 0;
+        return (sumEarned / sumMax) * maxWork;
+      },
+      calculateTotalQuizScore(student) {
+        const maxQuiz = this.currentSubjectStructure[this.scorePeriod].quiz || 10;
+        const quizzes = this.filteredAssignments('สอบย่อย');
+        if (quizzes.length === 0) return 0;
+        let sumEarned = 0;
+        let sumMax = 0;
+        quizzes.forEach(q => {
+          sumEarned += (student.scores[q.id] || 0);
+          sumMax += q.maxScore;
+        });
+        if (sumMax === 0) return 0;
+        return (sumEarned / sumMax) * maxQuiz;
+      },
+      calculatePeriodTotal(student) {
+        const att = this.calculateAttendanceScore(student);
+        const work = this.calculateTotalWorkScore(student);
+        const quiz = this.calculateTotalQuizScore(student);
+        const exam = student.examScores[this.scorePeriod] || 0;
+        return att + work + quiz + exam;
+      },
+      calculatePeriodTotalByPeriod(student, period) {
+        const tempPeriod = this.scorePeriod;
+        this.scorePeriod = period;
+        const total = this.calculatePeriodTotal(student);
+        this.scorePeriod = tempPeriod;
+        return total;
+      },
+      calculateGrandTotal(student) {
+        const base = this.calculatePeriodTotalByPeriod(student, 'กลางภาค') + this.calculatePeriodTotalByPeriod(student, 'ปลายภาค');
+        return base + this.getBonusScore(student, this.filters.subjectId);
+      },
+      getBonusScore(student, subjectId) {
+        if (!student || !student.bonusScores) return 0;
+        return student.bonusScores[subjectId] || 0;
+      },
+      calculateGrade(student) {
+        const grand = this.calculateGrandTotal(student);
+        const scale = this.currentSubjectTotalScore > 0 ? (grand / this.currentSubjectTotalScore) * 100 : grand;
+        if (scale >= 80) return '4';
+        if (scale >= 75) return '3.5';
+        if (scale >= 70) return '3';
+        if (scale >= 65) return '2.5';
+        if (scale >= 60) return '2';
+        if (scale >= 55) return '1.5';
+        if (scale >= 50) return '1';
+        return '0';
+      },
+      // สถานะการส่งงานของนักเรียนรายบุคคล (ครบ/ค้าง กี่ชิ้น งานอะไรบ้าง คิดเป็นกี่%)
+      getStudentTaskStatus(student) {
+        const relevant = this.assignmentsList.filter(a =>
+          a.subjectCode === this.currentSubject.code &&
+          (a.targetClass === student.class || a.targetClass === 'ALL')
+        );
+        const missing = relevant.filter(a => {
+          const v = student.scores[a.id];
+          return v === undefined || v === null || v === '';
+        });
+        const total = relevant.length;
+        const submitted = total - missing.length;
+        const pct = total > 0 ? Math.round((submitted / total) * 100) : 100;
+        return {
+          total,
+          submitted,
+          missingCount: missing.length,
+          missingTitles: missing.map(a => a.title).join(', ') || '-',
+          pct,
+          statusText: total === 0 ? 'ไม่มีชิ้นงาน' : (missing.length === 0 ? 'ส่งงานครบ' : `ค้างส่ง ${missing.length} ชิ้น`)
+        };
+      },
+      // ฟังก์ชันกลางสำหรับดาวน์โหลดข้อมูลเป็น Excel (.xlsx) หรือ CSV
+      exportRowsToFile(rows, fileBase, format, sheetName) {
+        if (!rows || rows.length === 0) {
+          alert('ไม่มีข้อมูลให้ดาวน์โหลด');
+          return;
+        }
+        if (format === 'xlsx' && typeof XLSX !== 'undefined') {
+          const ws = XLSX.utils.json_to_sheet(rows);
+          const wb = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb, ws, sheetName || 'ข้อมูล');
+          XLSX.writeFile(wb, fileBase + '.xlsx');
+          return;
+        }
+        // Fallback เป็น CSV (UTF-8 พร้อม BOM ให้ Excel เปิดภาษาไทยได้ถูกต้อง)
+        const headers = Object.keys(rows[0]);
+        const csvLines = [headers.join(',')];
+        rows.forEach(r => {
+          csvLines.push(headers.map(h => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(','));
+        });
+        const csvContent = '\uFEFF' + csvLines.join('\r\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileBase + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      },
+      // ดาวน์โหลดคะแนนทั้งหมด (หน้าสรุปรายงาน & ตัดเกรด)
+      exportScoresReport(format) {
+        const rows = this.filteredStudents.map(st => {
+          const mid = this.calculatePeriodTotalByPeriod(st, 'กลางภาค');
+          const fin = this.calculatePeriodTotalByPeriod(st, 'ปลายภาค');
+          const grand = this.calculateGrandTotal(st);
+          const att = this.calculateAttendancePercentage(st);
+          const riskFlags = [];
+          if (st.missingTasks >= 3) riskFlags.push('ติด ร.');
+          if (att < 80) riskFlags.push('เสี่ยง มส.');
+          return {
+            'เลขที่': st.no,
+            'รหัสนักเรียน': st.code,
+            'ชื่อ-นามสกุล': this.getFullName(st),
+            'ห้อง': st.class,
+            [`กลางภาค (${this.currentSubjectStructure['กลางภาค'].total})`]: Number(mid.toFixed(1)),
+            [`ปลายภาค (${this.currentSubjectStructure['ปลายภาค'].total})`]: Number(fin.toFixed(1)),
+            [`รวมสุทธิ (${this.currentSubjectTotalScore})`]: Number(grand.toFixed(1)),
+            '% เวลาเรียน': att,
+            'ระดับเกรด': this.calculateGrade(st),
+            'สถานะติดเสี่ยง': riskFlags.join(' / ') || '-'
+          };
+        });
+        const fileBase = `คะแนน_${this.currentSubject.code}_${this.filters.classId === 'ALL' ? 'ทุกห้อง' : this.filters.classId}`;
+        this.exportRowsToFile(rows, fileBase, format, 'คะแนน');
+      },
+      // ดาวน์โหลดไฟล์สถานะงานนักเรียน (หน้าบันทึกคะแนน & เช็กชื่อ)
+      exportStudentTaskStatus() {
+        const rows = this.scoreTableStudents.map(st => {
+          const s = this.getStudentTaskStatus(st);
+          return {
+            'เลขที่': st.no,
+            'ชื่อ-นามสกุล': this.getFullName(st),
+            'ห้อง': st.class,
+            'งานทั้งหมด (ชิ้น)': s.total,
+            'ส่งแล้ว (ชิ้น)': s.submitted,
+            'ค้างส่ง (ชิ้น)': s.missingCount,
+            'รายชื่องานที่ค้างส่ง': s.missingTitles,
+            '% ส่งงาน': s.pct,
+            'สถานะ': s.statusText
+          };
+        });
+        const fileBase = `สถานะงานนักเรียน_${this.currentSubject.code}_${this.filters.classId === 'ALL' ? 'ทุกห้อง' : this.filters.classId}`;
+        this.exportRowsToFile(rows, fileBase, 'xlsx', 'สถานะงาน');
+      },
+      // เปิด/ปิด หน้าต่างดูรายละเอียดงานค้างส่งรายบุคคล (หน้าสรุปรายงาน > ผลงานค้าง & สอบย่อย)
+      openPendingDetail(student) {
+        this.pendingDetailStudentId = student.id;
+        this.showPendingDetailModal = true;
+      },
+      closePendingDetail() {
+        this.showPendingDetailModal = false;
+        this.pendingDetailStudentId = null;
+      },
+      // ดาวน์โหลดรายงานสรุปผลงานค้าง & สอบย่อย ตามตัวกรองที่เลือกอยู่
+      exportPendingReport() {
+        const rows = this.reportPendingStudents.map(st => {
+          const s = this.getStudentTaskStatus(st);
+          return {
+            'เลขที่': st.no,
+            'รหัสนักเรียน': st.code,
+            'ชื่อ-นามสกุล': this.getFullName(st),
+            'ห้อง': st.class,
+            'งานทั้งหมด (ชิ้น)': s.total,
+            'ส่งแล้ว (ชิ้น)': s.submitted,
+            'ค้างส่ง (ชิ้น)': s.missingCount,
+            'รายชื่องานที่ค้างส่ง': s.missingTitles,
+            '% ส่งงาน': s.pct,
+            'สถานะ': s.statusText
+          };
+        });
+        const fileBase = `ผลงานค้าง_${this.currentSubject.code}_${this.reportPendingClass === 'ALL' ? (this.reportPendingLevel === 'ALL' ? 'ทุกห้อง' : 'ระดับชั้น' + this.reportPendingLevel) : this.reportPendingClass}`;
+        this.exportRowsToFile(rows, fileBase, 'xlsx', 'ผลงานค้าง');
+      },
+      openAddSubjectModal() {
+        this.isEditingSubject = false;
+        this.editingSubjectId = null;
+        this.subjectForm = {
+          code: '',
+          name: '',
+          teacher: this.activeTeacher,
+          structure: {
+            'กลางภาค': { attendance: 5, work: 15, quiz: 10, exam: 20 },
+            'ปลายภาค': { attendance: 5, work: 15, quiz: 10, exam: 20 }
+          }
+        };
+        this.showSubjectModal = true;
+      },
+      openEditSubjectModal(s) {
+        this.isEditingSubject = true;
+        this.editingSubjectId = s.id;
+        this.subjectForm = JSON.parse(JSON.stringify(s));
+        this.showSubjectModal = true;
+      },
+      saveSubject() {
+        const m = this.subjectForm.structure['กลางภาค'];
+        m.total = (m.attendance || 0) + (m.work || 0) + (m.quiz || 0) + (m.exam || 0);
+
+        const f = this.subjectForm.structure['ปลายภาค'];
+        f.total = (f.attendance || 0) + (f.work || 0) + (f.quiz || 0) + (f.exam || 0);
+
+        if (this.isEditingSubject) {
+          const idx = this.subjects.findIndex(s => s.id === this.editingSubjectId);
+          if (idx !== -1) {
+            this.subjects[idx] = JSON.parse(JSON.stringify(this.subjectForm));
+          }
+          alert('แก้ไขข้อมูลวิชาและสัดส่วนคะแนนเรียบร้อยแล้ว!');
+        } else {
+          const newId = 'S0' + (this.subjects.length + 1);
+          const newSub = {
+            id: newId,
+            ...JSON.parse(JSON.stringify(this.subjectForm))
+          };
+          this.subjects.push(newSub);
+          this.filters.subjectId = newId;
+          alert('เพิ่มวิชาใหม่พร้อมสัดส่วนคะแนนเรียบร้อยแล้ว!');
+        }
+        this.showSubjectModal = false;
+      },
+      openAssignmentPage(cat) {
+        this.newAssignment.category = cat;
+        this.currentTab = 'assignment';
+        this.assignmentSubTab = 'normal';
+      },
+      saveAssignment() {
+        if (this.newAssignment.title && this.newAssignment.maxScore) {
+          if (this.editingAssignmentId) {
+            const idx = this.assignmentsList.findIndex(a => a.id === this.editingAssignmentId);
+            if (idx !== -1) {
+              this.assignmentsList[idx] = { ...this.assignmentsList[idx], ...this.newAssignment };
+            }
+            alert('แก้ไขชิ้นงานเรียบร้อยแล้ว!');
+            this.editingAssignmentId = null;
+          } else {
+            this.assignmentsList.push({
+              id: 'as_' + Date.now(),
+              ...this.newAssignment
+            });
+            alert('มอบหมายชิ้นงานสำเร็จ! ข้อมูลถูกบันทึกเรียบร้อยแล้ว');
+          }
+          this.newAssignment = { title: '', category: 'งาน', period: 'กลางภาค', maxScore: 10, subjectCode: this.currentSubject.code, targetClass: this.classrooms[0] || '', dueDate: '', attachment: '' };
+        }
+      },
+      editAssignment(as) {
+        this.editingAssignmentId = as.id;
+        this.newAssignment = { ...as };
+        this.currentTab = 'assignment';
+        this.assignmentSubTab = 'normal';
+      },
+      deleteAssignmentById(id) {
+        if (!confirm('ยืนยันลบชิ้นงานนี้ออกจากระบบ?')) return;
+        this.assignmentsList = this.assignmentsList.filter(a => a.id !== id);
+        if (this.editingAssignmentId === id) this.editingAssignmentId = null;
+      },
+      saveDailyAttendance() {
+        let p = 0, l = 0, a = 0, s = 0, act = 0;
+        this.filteredStudents.forEach(st => {
+          if (st.todayStatus) st.attendance[st.todayStatus]++;
+          if (st.todayStatus === 'present') p++;
+          if (st.todayStatus === 'late') l++;
+          if (st.todayStatus === 'absent') a++;
+          if (st.todayStatus === 'skip') s++;
+          if (st.todayStatus === 'activity') act++;
+        });
+        this.attendanceLogs.unshift({
+          date: this.selectedDate,
+          present: p, late: l, absent: a, skip: s, activity: act
+        });
+        alert('✨ บันทึกการเช็กชื่อประจำวันที่ ' + this.selectedDate + ' เรียบร้อยแล้ว!');
+      },
+      openStudentProfile(st) {
+        this.selectedStudent = st;
+      },
+      openTeacherModal() {
+        this.teacherForm = { name: this.activeTeacher, avatarPreview: this.activeTeacherAvatar };
+        this.showTeacherModal = true;
+      },
+      handleTeacherAvatarUpload(e) {
+        const file = e.target.files[0];
+        if (file) {
+          const reader = new FileReader();
+          reader.onload = (evt) => {
+            this.teacherForm.avatarPreview = evt.target.result;
+          };
+          reader.readAsDataURL(file);
+        }
+      },
+      saveTeacherProfile() {
+        if (!this.teacherForm.name.trim()) {
+          alert('กรุณาระบุชื่อ Active Teacher');
+          return;
+        }
+        this.activeTeacher = this.teacherForm.name.trim();
+        this.activeTeacherAvatar = this.teacherForm.avatarPreview;
+        this.showTeacherModal = false;
+        alert('✨ อัปเดตข้อมูล Active Teacher เรียบร้อยแล้ว!');
+      },
+      addClassroom() {
+        if (this.newClassName.trim() && !this.classrooms.includes(this.newClassName.trim())) {
+          this.classrooms.push(this.newClassName.trim());
+          if (!this.settingsTargetClass) this.settingsTargetClass = this.newClassName.trim();
+          this.newClassName = '';
+          alert('เพิ่มห้องเรียนใหม่เรียบร้อยแล้ว!');
+        }
+      },
+      removeClassroom(idx) {
+        if (confirm('คุณต้องการลบห้องเรียนนี้ใช่หรือไม่?')) {
+          const removed = this.classrooms.splice(idx, 1);
+          if (this.settingsTargetClass === removed[0]) {
+            this.settingsTargetClass = this.classrooms[0] || '';
+          }
+        }
+      },
+      addStudentManual() {
+        if (!this.settingsTargetClass) {
+          alert('กรุณาเลือกห้องเรียนก่อน!');
+          return;
+        }
+        if (this.newStudentForm.firstName && this.newStudentForm.code) {
+          this.students.push({
+            id: Date.now(),
+            no: this.newStudentForm.no,
+            code: this.newStudentForm.code,
+            prefix: this.newStudentForm.prefix,
+            firstName: this.newStudentForm.firstName,
+            lastName: this.newStudentForm.lastName,
+            class: this.settingsTargetClass,
+            todayStatus: 'present',
+            attendance: { present: 0, late: 0, absent: 0, skip: 0, activity: 0 },
+            scores: {},
+            examScores: { 'กลางภาค': 0, 'ปลายภาค': 0 },
+            vocabScores: {},
+            bonusScores: {},
+            bonusLogs: [],
+            missingTasks: 0
+          });
+          this.newStudentForm.firstName = '';
+          this.newStudentForm.lastName = '';
+          this.newStudentForm.code = '';
+          this.newStudentForm.no++;
+          alert(`เพิ่มนักเรียนเข้าห้อง ${this.settingsTargetClass} เรียบร้อยแล้ว!`);
+        } else {
+          alert('กรุณากรอกรหัสนักเรียน และชื่อให้ครบถ้วน');
+        }
+      },
+      deleteStudent(id) {
+        if (confirm('ยืนยันลบนักเรียนคนนี้ออกจากระบบ?')) {
+          this.students = this.students.filter(st => st.id !== id);
+        }
+      },
+      deleteAllStudentsInRoom() {
+        if (confirm(`คุณต้องการลบรายชื่อนักเรียนทั้งหมดในห้อง ${this.settingsTargetClass} ใช่หรือไม่?`)) {
+          this.students = this.students.filter(st => st.class !== this.settingsTargetClass);
+        }
+      },
+      handleCSVImport(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (evt) => {
+          // ตัด BOM (Byte Order Mark) ที่บางโปรแกรม (เช่น Excel) แนบมาหน้าไฟล์ CSV ออกก่อน
+          // เพื่อไม่ให้ค่าคอลัมน์แรกของบรรทัดแรกเพี้ยนจนตรวจจับหัวตารางผิดพลาด
+          let text = evt.target.result;
+          if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+          const lines = text.split(/\r\n|\n/);
+
+          // ตรวจสอบว่าบรรทัดแรกเป็น "หัวตาราง" (เช่น เลขที่,รหัส,ชื่อ,นามสกุล) หรือเป็นข้อมูลนักเรียนจริงเลย
+          // โดยดูว่าคอลัมน์แรกของบรรทัดแรกเป็นตัวเลข (เลขที่) หรือไม่ ถ้าไม่ใช่ตัวเลข ค่อยข้ามบรรทัดนั้นทิ้ง
+          // วิธีนี้แก้ปัญหาเดิมที่ข้ามบรรทัดแรกทิ้งเสมอ ทำให้กรณีไฟล์ไม่มีหัวตาราง นักเรียนคนแรก (เลขที่ 1) หายไป
+          let startIndex = 0;
+          if (lines.length > 0 && lines[0].trim()) {
+            const firstCols = lines[0].split(',').map(c => c.trim().replace(/^["']|["']$/g, ''));
+            const looksLikeHeader = firstCols.length > 0 && firstCols[0] !== '' && isNaN(parseInt(firstCols[0], 10));
+            if (looksLikeHeader) startIndex = 1;
+          }
+
+          let count = 0;
+          const startingClassCount = this.students.filter(st => st.class === this.settingsTargetClass).length;
+          for (let idx = startIndex; idx < lines.length; idx++) {
+            const line = lines[idx];
+            if (!line.trim()) continue;
+            const cols = line.split(',').map(c => c.trim().replace(/^["']|["']$/g, ''));
+            if (cols.length >= 3) {
+              this.students.push({
+                id: Date.now() + Math.random(),
+                no: parseInt(cols[0], 10) || (startingClassCount + count + 1),
+                code: cols[1] || '-',
+                prefix: '',
+                firstName: cols[2] || '',
+                lastName: cols[3] || '',
+                class: this.settingsTargetClass,
+                todayStatus: 'present',
+                attendance: { present: 0, late: 0, absent: 0, skip: 0, activity: 0 },
+                scores: {},
+                examScores: { 'กลางภาค': 0, 'ปลายภาค': 0 },
+                vocabScores: {},
+                missingTasks: 0
+              });
+              count++;
+            }
+          }
+          alert(`✅ นำเข้ารายชื่อนักเรียนจำนวน ${count} คน สำเร็จ!`);
+          e.target.value = '';
+        };
+        reader.readAsText(file, 'UTF-8');
+      },
+      handleVocabFileUpload(e) {
+        const file = e.target.files[0];
+        if (file) {
+          const reader = new FileReader();
+          reader.onload = (evt) => {
+            this.vocabLessonForm.filePreview = evt.target.result;
+          };
+          reader.readAsDataURL(file);
+        }
+      },
+      saveVocabLesson() {
+        if (!this.vocabLessonForm.title) {
+          alert('กรุณาระบุชื่อบทเรียน/ครั้งที่สอบ');
+          return;
+        }
+        if (this.editingVocabLessonId) {
+          // โหมดแก้ไขบทเรียนเดิม
+          const idx = this.vocabLessons.findIndex(ls => ls.id === this.editingVocabLessonId);
+          if (idx !== -1) {
+            this.vocabLessons[idx] = {
+              ...this.vocabLessons[idx],
+              skillType: this.vocabLessonForm.skillType,
+              title: this.vocabLessonForm.title,
+              maxScore: this.vocabLessonForm.maxScore || 10,
+              fileUrl: this.vocabLessonForm.filePreview || this.vocabLessons[idx].fileUrl || ''
+            };
+          }
+          this.editingVocabLessonId = null;
+          alert('✨ แก้ไขบทเรียนทดสอบทักษะเรียบร้อยแล้ว!');
+        } else {
+          // โหมดสร้างบทเรียนใหม่
+          const newLessonId = 'lesson_' + Date.now();
+          this.vocabLessons.push({
+            id: newLessonId,
+            skillType: this.vocabLessonForm.skillType,
+            title: this.vocabLessonForm.title,
+            maxScore: this.vocabLessonForm.maxScore || 10,
+            fileUrl: this.vocabLessonForm.filePreview || ''
+          });
+          this.activeLessonId = newLessonId;
+          alert('✨ บันทึกบทเรียนทดสอบทักษะเรียบร้อยแล้ว!');
+        }
+        this.vocabLessonForm = { skillType: 'ฟัง', title: '', maxScore: 10, filePreview: null };
+      },
+      editVocabLesson(lesson) {
+        this.editingVocabLessonId = lesson.id;
+        this.vocabLessonForm = {
+          skillType: lesson.skillType,
+          title: lesson.title,
+          maxScore: lesson.maxScore,
+          filePreview: lesson.fileUrl || null
+        };
+      },
+      cancelEditVocabLesson() {
+        this.editingVocabLessonId = null;
+        this.vocabLessonForm = { skillType: 'ฟัง', title: '', maxScore: 10, filePreview: null };
+      },
+      deleteVocabLesson(id) {
+        if (!confirm('ยืนยันลบบทเรียนทดสอบทักษะนี้ออกจากคลัง? คะแนนที่บันทึกไว้ของบทเรียนนี้จะหายไปด้วย')) return;
+        this.vocabLessons = this.vocabLessons.filter(ls => ls.id !== id);
+        if (this.editingVocabLessonId === id) this.cancelEditVocabLesson();
+        if (this.activeLessonId === id) {
+          this.activeLessonId = this.vocabLessons.length ? this.vocabLessons[0].id : '';
+        }
+      },
+      saveVocabScores() {
+        alert('✨ บันทึก/อัปเดตคะแนนทดสอบทักษะคำศัพท์เรียบร้อยแล้ว!');
+      },
+      getSkillBadgeColor(skill) {
+        switch(skill) {
+          case 'ฟัง': return 'bg-purple-600';
+          case 'พูด': return 'bg-amber-500';
+          case 'อ่าน': return 'bg-blue-600';
+          case 'เขียน': return 'bg-emerald-600';
+          case 'ทดสอบท้ายบท': return 'bg-rose-600';
+          default: return 'bg-slate-600';
+        }
+      },
+      viewFullImage(url) {
+        this.previewImageUrl = url;
+      },
+      handleFileUpload(e) {
+        const file = e.target.files[0];
+        if (file) this.newAssignment.attachment = file.name;
+      },
+      alertSave(msg) { alert('✨ ' + msg); },
+      toggleBulkExclude(studentId) {
+        const idx = this.bulkScoreForm.excludedStudentIds.indexOf(studentId);
+        if (idx === -1) {
+          this.bulkScoreForm.excludedStudentIds.push(studentId);
+        } else {
+          this.bulkScoreForm.excludedStudentIds.splice(idx, 1);
+        }
+      },
+      applyBulkScore() {
+        if (!this.bulkScoreForm.subjectId) { alert('กรุณาเลือกวิชา'); return; }
+        if (!this.bulkScoreForm.targetClass) { alert('กรุณาเลือกห้องเรียน'); return; }
+        if (!this.bulkScoreForm.assignmentId) { alert('กรุณาเลือกงาน/สอบย่อยที่จะเติมคะแนน'); return; }
+        if (this.bulkScoreForm.scoreValue === null || this.bulkScoreForm.scoreValue === '' || isNaN(this.bulkScoreForm.scoreValue)) {
+          alert('กรุณาใส่คะแนนที่ต้องการเติม');
+          return;
+        }
+        const assignment = this.bulkScoreSelectedAssignment;
+        const targets = this.bulkScoreStudents.filter(st => !this.bulkScoreForm.excludedStudentIds.includes(st.id));
+        if (targets.length === 0) {
+          alert('ไม่มีนักเรียนที่จะได้รับคะแนน (อาจถูกยกเว้นทั้งหมด)');
+          return;
+        }
+        targets.forEach(st => {
+          st.scores[assignment.id] = this.bulkScoreForm.scoreValue;
+        });
+        alert(`✨ เติมคะแนน "${assignment.title}" = ${this.bulkScoreForm.scoreValue} คะแนน ให้นักเรียน ${targets.length} คน ในห้อง ${this.bulkScoreForm.targetClass} เรียบร้อยแล้ว!`);
+        this.bulkScoreForm.assignmentId = '';
+        this.bulkScoreForm.scoreValue = null;
+        this.bulkScoreForm.excludedStudentIds = [];
+      },
+      openBonusScoreModal() {
+        this.bonusScoreForm = {
+          search: '',
+          studentId: null,
+          subjectId: this.filters.subjectId || (this.subjects[0] ? this.subjects[0].id : ''),
+          points: null,
+          reason: ''
+        };
+        this.showBonusScoreModal = true;
+      },
+      closeBonusScoreModal() {
+        this.showBonusScoreModal = false;
+      },
+      selectBonusStudent(st) {
+        this.bonusScoreForm.studentId = st.id;
+        this.bonusScoreForm.search = this.getFullName(st);
+      },
+      clearBonusStudentSelection() {
+        this.bonusScoreForm.studentId = null;
+        this.bonusScoreForm.search = '';
+      },
+      saveBonusScore() {
+        if (!this.bonusScoreForm.studentId) { alert('กรุณาค้นหาและเลือกนักเรียนก่อน'); return; }
+        if (!this.bonusScoreForm.subjectId) { alert('กรุณาเลือกวิชา'); return; }
+        if (this.bonusScoreForm.points === null || this.bonusScoreForm.points === '' || isNaN(this.bonusScoreForm.points)) {
+          alert('กรุณาใส่จำนวนคะแนนพิเศษที่ต้องการเพิ่ม');
+          return;
+        }
+        const student = this.bonusScoreSelectedStudent;
+        if (!student) { alert('ไม่พบข้อมูลนักเรียนที่เลือก'); return; }
+        if (!student.bonusScores) student.bonusScores = {};
+        if (!student.bonusLogs) student.bonusLogs = [];
+
+        const prev = student.bonusScores[this.bonusScoreForm.subjectId] || 0;
+        student.bonusScores[this.bonusScoreForm.subjectId] = prev + this.bonusScoreForm.points;
+        student.bonusLogs.push({
+          date: new Date().toISOString().substring(0, 10),
+          subjectId: this.bonusScoreForm.subjectId,
+          points: this.bonusScoreForm.points,
+          reason: this.bonusScoreForm.reason || ''
+        });
+
+        alert(`✨ เพิ่มคะแนนพิเศษ ${this.bonusScoreForm.points} คะแนน ให้ ${this.getFullName(student)} วิชา ${this.bonusScoreSelectedSubjectName} เรียบร้อยแล้ว! (สะสมรวม ${student.bonusScores[this.bonusScoreForm.subjectId]} คะแนน)`);
+
+        this.bonusScoreForm.points = null;
+        this.bonusScoreForm.reason = '';
+      },
+      copyUnsubmitted() {
+        const list = this.atRiskStudentsList;
+        if (list.length === 0) {
+          alert('ไม่มีนักเรียนติดเสี่ยงในห้องที่เลือกขณะนี้');
+          return;
+        }
+        const lines = list.map(st => {
+          const reasons = [];
+          if (st.missingTasks >= 3) reasons.push('ค้างงาน ' + st.missingTasks + ' ชิ้น');
+          if (this.calculateAttendancePercentage(st) < 80) reasons.push('เวลาเรียน ' + this.calculateAttendancePercentage(st) + '%');
+          return `${st.no}. ${this.getFullName(st)} (ห้อง ${st.class}) - ${reasons.join(', ')}`;
+        });
+        const text = `รายชื่อนักเรียนที่ต้องแจ้งผู้ปกครอง (วิชา ${this.currentSubject.code} ${this.currentSubject.name})\n` + lines.join('\n');
+
+        const fallbackCopy = () => {
+          const textarea = document.createElement('textarea');
+          textarea.value = text;
+          textarea.style.position = 'fixed';
+          textarea.style.opacity = '0';
+          document.body.appendChild(textarea);
+          textarea.focus();
+          textarea.select();
+          try {
+            document.execCommand('copy');
+            alert('📋 คัดลอกรายชื่อนักเรียนกลุ่มเสี่ยง (' + list.length + ' คน) เรียบร้อยแล้ว!');
+          } catch (err) {
+            alert('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาคัดลอกข้อความด้วยตนเอง:\n\n' + text);
+          }
+          document.body.removeChild(textarea);
+        };
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => {
+            alert('📋 คัดลอกรายชื่อนักเรียนกลุ่มเสี่ยง (' + list.length + ' คน) เรียบร้อยแล้ว!');
+          }).catch(() => fallbackCopy());
+        } else {
+          fallbackCopy();
+        }
+      }
+    }
+  }).mount('#app');
+</script>
+</body>
+</html>
